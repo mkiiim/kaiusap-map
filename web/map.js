@@ -1566,7 +1566,7 @@ document.addEventListener("keydown", e => {
 });
 
 // ---------- search ----------
-// Fuzzy find over sessions (handle, session name) and repositories (label, directory). Picking a session
+// Fuzzy find over sessions (handle, session name, session id) and repositories (label, directory). Picking a session
 // selects it and centres it; picking a repository fits its group in view and outlines its hull briefly.
 // Score: exact > prefix > word start > substring > in-order letters (fewer gaps and earlier starts score higher).
 function fuzzy(q, text) {
@@ -1602,7 +1602,7 @@ function searchCandidates() {
   const out = [], groups = new Map(), shown = new Set(vNodes);
   for (const n of vBase) {
     const hid = !shown.has(n);
-    out.push({ kind: "session", n, name: label(n), alt: [n.name, n.handle, n.dir],
+    out.push({ kind: "session", n, name: label(n), alt: [n.name, n.handle, n.dir], sid: n.session_id,
       sub: [n.name && n.name !== label(n) ? n.name : null, n.groupLabel, hid && `not active in ${rangeWords()}`].filter(Boolean).join(" · ") });
     if (hid) continue;
     if (!groups.has(n.project)) groups.set(n.project, { kind: "repo", p: n.project, name: groupLabel(n.project), alt: [n.project, n.dir], sub: (n.project || "").replace(/^\/Users\/[^/]+/, "~"), members: [] });
@@ -1619,9 +1619,20 @@ function searchRank(qRaw) {
     const m = fuzzy(q, c.name);
     let best = m ? { score: m.score + 20, hits: m.hits } : null;
     for (const a of c.alt) { const m2 = fuzzy(q, a); if (m2 && (!best || m2.score > best.score)) best = { score: m2.score, hits: null }; }
-    if (best) res.push({ ...c, score: best.score + (c.kind === "repo" ? 5 : 0), hits: best.hits });
+    // A session id matches only as a run of 4 or more characters: loose in-order letters would match almost any id.
+    const at = q.length >= 4 && c.sid ? c.sid.toLowerCase().indexOf(q) : -1;
+    if (at >= 0 && (!best || 750 - at > best.score)) best = { score: 750 - at, hits: null, idAt: at, idLen: q.length };
+    if (best) res.push({ ...c, score: best.score + (c.kind === "repo" ? 5 : 0), hits: best.hits, idAt: best.idAt, idLen: best.idLen });
   }
   return res.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 8);
+}
+// When the id is what matched, the second line leads with it: its first 8 characters, or from the match on
+// when that starts later, with the matched run marked.
+function subLine(r) {
+  if (r.idAt == null) return esc(r.sub);
+  const id = r.sid, a = r.idAt < 8 ? 0 : r.idAt, b = Math.min(id.length, Math.max(a + 8, r.idAt + r.idLen));
+  const frag = (a ? "…" : "") + marked(id.slice(a, b), [[r.idAt - a, r.idAt - a + r.idLen]]) + (b < id.length ? "…" : "");
+  return `id ${frag}` + (r.sub ? ` · ${esc(r.sub)}` : "");
 }
 const qEl = document.getElementById("q"), qList = document.getElementById("q-results");
 let qRes = [], qIdx = 0;
@@ -1633,7 +1644,7 @@ function showResults() {
   qEl.setAttribute("aria-expanded", String(open));
   if (!open) { qEl.removeAttribute("aria-activedescendant"); return; }
   qList.innerHTML = qRes.length ? qRes.map((r, i) => `<li role="option" id="q-${i}" aria-selected="${i === qIdx}">
-      <span class="name">${marked(r.name, r.hits)}</span><span class="kind">${r.kind === "repo" ? "repo" : "session"}</span><span class="sub">${esc(r.sub)}</span></li>`).join("")
+      <span class="name">${marked(r.name, r.hits)}</span><span class="kind">${r.kind === "repo" ? "repo" : "session"}</span><span class="sub">${subLine(r)}</span></li>`).join("")
     : `<li class="none" role="option" aria-disabled="true">No match</li>`;
   markActive();
 }
