@@ -112,7 +112,7 @@ The **Key** button, at the end of the zoom bar, explains every mark, as does the
 ### Find a session
 
 - Click a circle to open its panel.
-- Press `/` to search by handle, name, repository or folder.
+- Press `/` to search by handle, name, session id, repository or folder.
 - The four cards in **This machine** step you through the sessions that are reachable, have unread messages, owe a reply, or have no handle (more under The side panel).
 - Drag across empty space to select several sessions. Cmd or Ctrl adds to the selection.
 
