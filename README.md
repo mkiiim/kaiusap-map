@@ -28,7 +28,7 @@ The map only reads from kAIusap. It never reads the harnesses or sessions direct
 
 | Works with |  |
 | --- | --- |
-| Systems | macOS and Linux (**Show in terminal** and **Show in Claude** are macOS only, for now) |
+| Systems | macOS (tested); Linux untested (**Show in terminal** and **Show in Claude** are macOS only, for now) |
 | Harnesses | Every harness kAIusap supports: Claude Code, Codex, OpenCode 1.x, OpenCode 2 |
 | Needs | [kAIusap](https://github.com/mkiiim/kaiusap) 0.2.0 or later, Python 3.12 or later, `uv` |
 | Optional | Tailscale, to open the map from your other devices |
