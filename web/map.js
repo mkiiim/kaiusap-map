@@ -90,7 +90,7 @@ let kMin = 0.4;
 const zoom = d3.zoom().scaleExtent([kMin, 2.5])
   .filter(e => {
     if (e.type === "wheel") return !scrollPans.has(e);
-    if (e.type === "mousedown") return e.button === 1 || (!e.button && (spaceHeld || (e.shiftKey && !e.target.closest(".node"))));
+    if (e.type === "mousedown") return panPress(e);
     return !e.button && !e.target.closest(".node") && (e.type.startsWith("touch") || e.shiftKey);
   })
   // d3's own step, but a wheel turned with Ctrl held, which looks like a pinch, can't leap by a factor of 4.
@@ -98,12 +98,20 @@ const zoom = d3.zoom().scaleExtent([kMin, 2.5])
     const d = -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode ? 1 : 0.002);
     return e.ctrlKey ? Math.max(-0.4, Math.min(0.4, d * 10)) : d;
   })
-  .on("start", e => { if (e.sourceEvent?.type === "mousedown") stageEl.classList.add("panning"); })
   .on("zoom", e => { root.attr("transform", e.transform); showZoom(e.transform.k); })
-  .on("end", e => { stageEl.classList.remove("panning"); if (e.sourceEvent) saveLayout(); });
+  .on("end", e => { if (e.sourceEvent) saveLayout(); });
 // A double tap zooms in on a touch screen, so a phone, which hides the zoom buttons, has a one-finger zoom
 // (WCAG 2.5.1). d3 handles the double tap itself and calls this listener; with a mouse, double-click stays off.
 let spaceHeld = false;
+// A press that moves the map: the wheel anywhere, the left button with Space anywhere or Shift outside a session.
+function panPress(e) { return e.button === 1 || (!e.button && (spaceHeld || (e.shiftKey && !e.target.closest(".node")))); }
+// The closed hand lasts as long as the button, wherever the pointer goes. A trackpad has none: its pointer stays put
+// while the map moves, so a hand would seem to lose its grip. d3's own start and end can't say so: the
+// end of a zoom from just before the press arrives during the drag.
+let panDrag = false;
+function dragging(on) { panDrag = on; document.documentElement.classList.toggle("panning", on); }
+addEventListener("mouseup", () => dragging(false), true);
+addEventListener("mousemove", e => { if (panDrag && !e.buttons) dragging(false); }, true); // let go outside the window
 const scrollPans = new WeakSet(); // the wheel events that moved the map, which d3 must not zoom with
 const dblZoom = svg.call(zoom).on("dblclick.zoom"), coarse = matchMedia("(pointer: coarse)");
 const setDblZoom = () => svg.on("dblclick.zoom", coarse.matches ? dblZoom : null);
@@ -134,7 +142,7 @@ addEventListener("keyup", e => {
 // Caught on the way down, before d3 or a session sees them. A pressed wheel would start the browser's own scrolling
 // or paste, and a Space-drag's click would select or clear.
 let spacePress = false;
-svg.node().addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); spacePress = !e.button && spaceHeld; }, true);
+svg.node().addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); spacePress = !e.button && spaceHeld; if (panPress(e)) dragging(true); }, true);
 svg.node().addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); }, true);
 for (const t of ["click", "dblclick"]) svg.node().addEventListener(t, e => { if (spacePress) { e.preventDefault(); e.stopPropagation(); } }, true);
 // ---------- scrolling ----------
@@ -155,7 +163,7 @@ function fromWheel(e) {
 const saveScroll = () => { clearTimeout(scrollSave); scrollSave = setTimeout(saveLayout, 200); };
 svg.node().addEventListener("wheel", e => {
   e.preventDefault(); // never the page's own zoom, scroll or back-swipe
-  if (pinch) return void scrollPans.add(e);
+  if (pinch || panDrag) return void scrollPans.add(e); // a wheel pressed to drag often rolls a little
   if (e.ctrlKey || e.metaKey || (!e.deltaX && !e.deltaY)) return;
   // Judged once per gesture, at its first event, so it can't change its mind part way.
   if (e.timeStamp - scrollAt > 200) scrollWheel = fromWheel(e);

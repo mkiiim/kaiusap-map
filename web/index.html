@@ -297,7 +297,7 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 /* Shift held: the canvas (and lines, which pan too) shows an open hand; dragging shows a closed one. Sessions keep theirs. */
 #stage.pan-ready #map, #stage.pan-ready .link, #stage.pan-ready .link-hit { cursor: grab; }
 #stage.space #map, #stage.space #map * { cursor: grab; }
-#stage.panning #map, #stage.panning #map * { cursor: grabbing !important; }
+html.panning, html.panning * { cursor: grabbing !important; }
 /* 4px dashes every 11px, the size the reply's dashes start at, so the hook reads as one stroke. */
 .flow { stroke-dasharray: 4 7; stroke-linecap: round; stroke-linejoin: round; fill: none; pointer-events: none; animation: flow 0.9s linear infinite; }
 .flow { stroke: var(--color-primary); stroke-width: 2.5; opacity: 0.9; }
