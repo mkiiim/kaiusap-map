@@ -655,7 +655,7 @@ function fromLive(n) {
 // either now holds or whoever took it since; the handle rules above apply only to an end whose key is missing
 // or not on the map.
 const RELEASED_DAYS = 7;
-// "ksup-oc (changed, 11 Nov)": how and when kaiusap says the binding ended, when it says.
+// "old-handle (changed, 11 Nov)": how and when kaiusap says the binding ended, when it says.
 const formerText = f => esc(f.handle) + (f.how ? ` (${esc(f.how)}${f.at ? ", " + new Date(f.at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : ""})` : "");
 function ghost(h, sessionKey) {
   return { id: h, handle: h, provider: Object.hasOwn(PROVIDERS, (sessionKey || "").split(":")[0]) ? sessionKey.split(":")[0] : "claude",
