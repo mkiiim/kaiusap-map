@@ -3,7 +3,10 @@
 // glyphs match the Key. Run it from the repo root after changing the Key: node scripts/key_svgs.js
 const fs = require("fs");
 const src = fs.readFileSync("web/map.js", "utf8").split("\n");
-const marks = src.slice(29, 66).join("\n");               // MARKS + markSvg
+// MARKS and markSvg, found by name: line numbers shift.
+const mkStart = src.findIndex(l => l.startsWith("const MARKS = {")), fnStart = src.findIndex(l => l.startsWith("function markSvg("));
+const mkEnd = src.findIndex((l, i) => i > fnStart && l === "}");
+const marks = src.slice(mkStart, mkEnd + 1).join("\n");
 const swStart = src.findIndex(l => l.startsWith("const SWATCH = {"));
 const swEnd = src.findIndex((l, i) => i > swStart && l === "};");
 const swatchDefs = src.slice(swStart, swEnd + 1).join("\n");
