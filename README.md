@@ -103,7 +103,7 @@ If Tailscale's address changes, restart the map.
 
 - **A circle is a session.** Its colour is the harness (Claude Code, Codex, OpenCode), and its logo is the provider of the model that wrote its last reply. Its handle sits below it (or its name, when it has no handle).
 - **Rings and badges** show whether a message will wake it, how many messages it hasn't read, and when it's waiting on you (a "!"). A grey ring pulsing outward means it's busy with a turn.
-- **A line is message traffic** between two sessions: thicker is busier, darker is more recent.
+- **A line is message traffic** between two sessions: thicker is busier, darker is more recent, and the arrowhead points to the session that got the last message.
 - **A hook on a line is a reply owed.** Blue dashes run toward the session that owes the reply, and an arrow points back at the one waiting for it.
 - **A shaded island** groups sessions in the same repository.
 
@@ -203,7 +203,7 @@ Colour is the harness. Logo is the model provider.
 
 |  | On the map | Meaning |
 | --- | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/message-traffic-dark.svg"><img src="docs/key/message-traffic-light.svg" alt="Message traffic"></picture> | Grey line | Message traffic; thicker is more busy, darker is more recent |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/message-traffic-dark.svg"><img src="docs/key/message-traffic-light.svg" alt="Message traffic"></picture> | Grey line | Message traffic; thicker is more busy, darker is more recent, arrowhead shows last direction |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/blue-dark.svg"><img src="docs/key/blue-light.svg" alt="Blue line"></picture> | Blue line | Blue: messaging in the last hour |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/spawned-agent-and-its-parent-dark.svg"><img src="docs/key/spawned-agent-and-its-parent-light.svg" alt="Spawned agent"></picture> | Dotted grey line | Spawned agent and its parent |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/shaded-island-dark.svg"><img src="docs/key/shaded-island-light.svg" alt="Shaded island"></picture> | Shaded rounded area | Shaded island: sessions in the same repository |
