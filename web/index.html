@@ -289,6 +289,8 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 .link { stroke: var(--color-text-dim); stroke-linecap: round; cursor: pointer; }
 .link.recent { stroke: var(--color-primary); } /* mail in the last 60 min */
 .link.selected { stroke: var(--color-primary); }
+.link-head { fill: var(--color-text-dim); pointer-events: none; }
+.link-head.recent, .link-head.selected { fill: var(--color-primary); }
 .link-hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
 /* Shift held: the canvas (and lines, which pan too) shows an open hand; dragging shows a closed one. Sessions keep theirs. */
 #stage.pan-ready #map, #stage.pan-ready .link, #stage.pan-ready .link-hit { cursor: grab; }

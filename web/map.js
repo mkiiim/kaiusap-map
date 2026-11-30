@@ -229,7 +229,7 @@ function setRange(r) {
   select(selected);
 }
 
-let linkSel, hitSel, flowSel, nodeSel, hullSel;
+let linkSel, headSel, hitSel, flowSel, nodeSel, hullSel;
 const widthScale = d3.scaleSqrt().domain([1, 15]).range([1.2, 6]);
 const fade = m => m < 60 ? 0.85 : m < 1440 ? 0.55 : 0.35; // DS floor 0.35
 
@@ -241,6 +241,10 @@ function render(alpha = 0.8) {
     .attr("stroke-opacity", l => l.lineage ? 0.6 : fade(l.last))
     // An owed reply's blue dashes carry the colour; its line stays grey so they stand alone.
     .classed("recent", l => !l.lineage && !l.open && l.last < 60);
+  // Where the last message went: the line with an open arrowhead at the recipient's end, in place of the plain line.
+  headSel = gLink.selectAll("path.link-head").data(vLinks.filter(l => lastTo(l)), l => key(l)).join("path").attr("class", "link-head")
+    .attr("fill-opacity", l => fade(l.last))
+    .classed("recent", l => !l.open && l.last < 60);
   hitSel = gLink.selectAll("line.link-hit").data(vLinks.filter(l => !l.lineage), l => key(l)).join("line").attr("class", "link-hit")
     .on("click", (e, l) => { e.stopPropagation(); select({ type: "link", d: l }); });
   // Owes a reply (kaiusap-DS): one hook per owing end of a line. Blue dashes run from the asker toward the
@@ -355,7 +359,7 @@ function updateNodes() {
     s.select("circle").attr("fill", x => css(x.c));
     s.select("text").text(x => x.t).attr("fill", x => css(x.tc));
   });
-  linkSel?.classed("selected", l => selected?.type === "link" && selected.d === l);
+  for (const s of [linkSel, headSel]) s?.classed("selected", l => selected?.type === "link" && selected.d === l);
 }
 
 function hullPoints(members) {
@@ -379,6 +383,8 @@ function ticked() {
   hullSel.select("text").attr("x", g => d3.min(g.hull, p => p[0]) + 6).attr("y", g => d3.min(g.hull, p => p[1]) - 6);
   const pos = sel => sel.attr("x1", l => l.source.x).attr("y1", l => l.source.y).attr("x2", l => l.target.x).attr("y2", l => l.target.y);
   pos(linkSel); pos(hitSel);
+  linkSel.attr("display", l => (l.head = head(l)) ? "none" : null);
+  headSel.attr("display", l => l.head ? null : "none").attr("d", l => l.head);
   // flow runs from the sender toward the session that owes the reply
   // select (not selectAll) passes each pair's current link down to its lines.
   flowSel.each(function (h) {
@@ -430,6 +436,31 @@ function hook(a, b) {
     backLen: qa[32], backAt,
     arrow: `${f(T[0])},${f(T[1])} ${f(E[0] + m[0] * HOOK.half)},${f(E[1] + m[1] * HOOK.half)} ${f(E[0] - m[0] * HOOK.half)},${f(E[1] - m[1] * HOOK.half)}`,
   };
+}
+// The session the line's newest message went to, or null (a spawned agent's line carries none).
+function lastTo(l) {
+  if (l.lineage || !l.messages?.length) return null;
+  const m = l.messages.reduce((a, b) => (b.ago <= a.ago ? b : a)), id = m.toNode ?? m.to;
+  return id === nid(l.source) ? l.source : id === nid(l.target) ? l.target : null;
+}
+// A line and its open arrowhead as one filled shape: drawn apart, translucent parts darken where they overlap or
+// leave a gap where they don't. The point sits `gap` outside the recipient's circle and the line fills the angle up to
+// it. On a thick line the arrowhead grows to stay `over` px wider each side. None when the two circles nearly touch.
+const HEAD = { gap: 6, long: 6, half: 5, over: 3, stroke: 2 };
+function head(l) {
+  const b = lastTo(l), a = b && (b === l.source ? l.target : l.source);
+  if (!b?.r) return null;
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy), tip = b.r + HEAD.gap, c = widthScale(l.count) / 2;
+  const half = Math.max(HEAD.half, c + HEAD.over), long = HEAD.long * half / HEAD.half, r = HEAD.stroke / 2;
+  if (!len || len - a.r - HEAD.gap < tip + long + 4) return null;
+  // Points are d px back from the recipient's centre and w px to one side. The line's edge meets the arrowhead's
+  // inner edge at `join`.
+  const u = [dx / len, dy / len], h = Math.hypot(half, long), sin = half / h, cos = long / h;
+  const p = (d, w) => `${(b.x - u[0] * d - u[1] * w).toFixed(2)} ${(b.y - u[1] * d + u[0] * w).toFixed(2)}`;
+  const arc = `A${r} ${r} 0 0 0 `, join = tip + (r + c * cos) / sin, end = tip + long;
+  return `M${p(len, c)}L${p(join, c)}L${p(end + r * sin, half - r * cos)}${arc}${p(end - r * sin, half + r * cos)}`
+    + `L${p(tip - r * sin, r * cos)}${arc}${p(tip - r * sin, -r * cos)}L${p(end - r * sin, -half - r * cos)}`
+    + `${arc}${p(end + r * sin, -half + r * cos)}L${p(join, -c)}L${p(len, -c)}Z`;
 }
 function other(l, id) { return l.source.id === id ? l.target : l.source; }
 // The reply still owed: dashes leave the turn at the sending dashes' speed (12px/s, 11px apart) and ease out along
@@ -498,12 +529,12 @@ function drag() {
 // Hovering a session fades what isn't connected to it. Hovering one in a box selection fades what isn't
 // connected to any selected session.
 function highlight(d) {
-  if (!d) { gNode.selectAll(".node").classed("dimmed", false); gLink.selectAll(".link").classed("dimmed", false); return; }
+  if (!d) { gNode.selectAll(".node").classed("dimmed", false); gLink.selectAll(".link, .link-head").classed("dimmed", false); return; }
   const from = picked.has(d) ? new Set([...picked].filter(n => vNodes.includes(n))) : new Set([d]);
   const near = new Set([...from].map(n => n.id));
   vLinks.forEach(l => { if (from.has(l.source)) near.add(l.target.id); if (from.has(l.target)) near.add(l.source.id); });
   nodeSel.classed("dimmed", n => !near.has(n.id));
-  linkSel.classed("dimmed", l => !from.has(l.source) && !from.has(l.target));
+  for (const s of [linkSel, headSel]) s.classed("dimmed", l => !from.has(l.source) && !from.has(l.target));
 }
 
 // ---------- live data ----------
@@ -1043,7 +1074,7 @@ function renderLegend() {
       ${swatchWide(SWATCH.owed())}<span>Reply owed: runs to the session that owes, then hooks back towards the asker</span>
 `,
     `
-      ${swatch(`<line x1="-10" x2="10" stroke="${css("--color-text-dim")}" stroke-width="4" stroke-opacity="0.85"/>`)}<span>Message traffic; thicker is more busy, darker is more recent</span>
+      ${swatch(`<path d="M-10 2L5.04 2L2.36 4.23A1 1 0 0 0 3.64 5.77L9.64 0.77A1 1 0 0 0 9.64 -0.77L3.64 -5.77A1 1 0 0 0 2.36 -4.23L5.04 -2L-10 -2Z" fill="${css("--color-text-dim")}" fill-opacity="0.85"/>`)}<span>Message traffic; thicker is more busy, darker is more recent, arrowhead shows last direction</span>
       ${swatch(`<line x1="-10" x2="10" stroke="${css("--color-primary")}" stroke-width="3" stroke-opacity="0.85"/>`)}<span>Blue: messaging in the last hour</span>
       ${swatch(`<line x1="-10" x2="10" stroke="${css("--color-text-dim")}" stroke-dasharray="2 3"/>`)}<span>Spawned agent and its parent</span>
       ${swatch(`<rect x="-10" y="-7" width="20" height="14" rx="7" fill="${css("--color-surface-sunken")}" stroke="${css("--color-border")}"/>`)}<span>Shaded island: sessions in the same repository</span>
