@@ -81,18 +81,30 @@ const gNode = root.append("g");
 const gFlow = root.append("g"); // owed-reply hooks, above the sessions so a neighbour never hides one (no pointer events)
 const gMarquee = root.append("g"); // the selection box, above everything
 let W = 800, H = 600;
-// Panning the canvas needs Shift with a mouse drag (touch drags still pan); the wheel and pinch zoom.
+// A mouse pans the canvas by dragging with the wheel pressed, from anywhere, or with Space (from anywhere) or Shift
+// (from outside a session) held. Touch drags pan. Scrolling pans or zooms (see "scrolling" below); a pinch zooms.
 // A plain click on blank space only clears the selection.
 const stageEl = document.getElementById("stage");
 // The farthest out you can zoom: 40%, or less when that's what fitting the map in needs (a phone).
 let kMin = 0.4;
 const zoom = d3.zoom().scaleExtent([kMin, 2.5])
-  .filter(e => !e.target.closest(".node") && !e.button && (e.type === "wheel" || e.type.startsWith("touch") || e.shiftKey))
+  .filter(e => {
+    if (e.type === "wheel") return !scrollPans.has(e);
+    if (e.type === "mousedown") return e.button === 1 || (!e.button && (spaceHeld || (e.shiftKey && !e.target.closest(".node"))));
+    return !e.button && !e.target.closest(".node") && (e.type.startsWith("touch") || e.shiftKey);
+  })
+  // d3's own step, but a wheel turned with Ctrl held, which looks like a pinch, can't leap by a factor of 4.
+  .wheelDelta(e => {
+    const d = -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode ? 1 : 0.002);
+    return e.ctrlKey ? Math.max(-0.4, Math.min(0.4, d * 10)) : d;
+  })
   .on("start", e => { if (e.sourceEvent?.type === "mousedown") stageEl.classList.add("panning"); })
   .on("zoom", e => { root.attr("transform", e.transform); showZoom(e.transform.k); })
   .on("end", e => { stageEl.classList.remove("panning"); if (e.sourceEvent) saveLayout(); });
 // A double tap zooms in on a touch screen, so a phone, which hides the zoom buttons, has a one-finger zoom
 // (WCAG 2.5.1). d3 handles the double tap itself and calls this listener; with a mouse, double-click stays off.
+let spaceHeld = false;
+const scrollPans = new WeakSet(); // the wheel events that moved the map, which d3 must not zoom with
 const dblZoom = svg.call(zoom).on("dblclick.zoom"), coarse = matchMedia("(pointer: coarse)");
 const setDblZoom = () => svg.on("dblclick.zoom", coarse.matches ? dblZoom : null);
 setDblZoom();
@@ -100,12 +112,76 @@ coarse.addEventListener("change", setDblZoom);
 // Show the open hand while Shift is held, so the pan is discoverable; the closed hand while dragging.
 const panReady = on => stageEl.classList.toggle("pan-ready", on);
 addEventListener("keydown", e => { if (e.key === "Shift") panReady(true); });
-addEventListener("keyup", e => { if (e.key === "Shift") panReady(false); });
-addEventListener("blur", () => panReady(false));
+addEventListener("keyup", e => { if (e.key === "Shift") panReady(spaceHeld); });
+addEventListener("blur", () => { holdSpace(false); panReady(false); });
+// Space over the map: hold it to drag. It stays the key for typing, and for a control or session reached with Tab.
+function holdSpace(on) { spaceHeld = on; stageEl.classList.toggle("space", on); panReady(on); }
+addEventListener("keydown", e => {
+  if (e.code !== "Space" || e.metaKey || e.ctrlKey || e.altKey) return;
+  const at = document.activeElement;
+  if (!spaceHeld) {
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(at?.tagName) && at.type !== "checkbox") return;
+    if (at && at !== document.body && document.documentElement.classList.contains("kbd")) return;
+    if (!svg.node().matches(":hover")) return;
+    holdSpace(true);
+  }
+  e.preventDefault(); e.stopPropagation();
+}, true);
+addEventListener("keyup", e => {
+  if (e.code !== "Space" || !spaceHeld) return;
+  e.preventDefault(); e.stopPropagation(); holdSpace(false);
+}, true);
+// Caught on the way down, before d3 or a session sees them. A pressed wheel would start the browser's own scrolling
+// or paste, and a Space-drag's click would select or clear.
+let spacePress = false;
+svg.node().addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); spacePress = !e.button && spaceHeld; }, true);
+svg.node().addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); }, true);
+for (const t of ["click", "dblclick"]) svg.node().addEventListener(t, e => { if (spacePress) { e.preventDefault(); e.stopPropagation(); } }, true);
+// ---------- scrolling ----------
+// A wheel and a trackpad send the same event. Automatic has the wheel zoom and the trackpad pan; "pan" and "zoom" (in
+// the menu, kept in this browser) apply to both. A pinch, which browsers send as Ctrl + scroll, and Ctrl or Cmd +
+// scroll always zoom, and Shift + scroll moves sideways.
+let scrolling = "auto", scrollAt = 0, scrollWheel = false, scrollSave = 0, pinch = null;
+try { const v = localStorage.getItem("scrolling"); if (["auto", "pan", "zoom"].includes(v)) scrolling = v; } catch (e) {}
+// The best guess there is: a wheel moves in whole steps straight up or down. Chrome gives a step as a multiple of 120
+// (a trackpad's is 3 times its distance instead), or on a Mac as a multiple of 4.000244140625; Firefox counts lines.
+function fromWheel(e) {
+  if (e.deltaMode) return true;
+  if (e.deltaX) return false;
+  const y = Math.abs(e.deltaY), step = Math.abs(e.wheelDeltaY || 0);
+  if (step && step % 120 === 0 && step !== 3 * y) return true;
+  return y % 4.000244140625 === 0 || (y >= 100 && Number.isInteger(y));
+}
+const saveScroll = () => { clearTimeout(scrollSave); scrollSave = setTimeout(saveLayout, 200); };
+svg.node().addEventListener("wheel", e => {
+  e.preventDefault(); // never the page's own zoom, scroll or back-swipe
+  if (pinch) return void scrollPans.add(e);
+  if (e.ctrlKey || e.metaKey || (!e.deltaX && !e.deltaY)) return;
+  // Judged once per gesture, at its first event, so it can't change its mind part way.
+  if (e.timeStamp - scrollAt > 200) scrollWheel = fromWheel(e);
+  scrollAt = e.timeStamp;
+  if (!e.shiftKey && (scrolling === "zoom" || (scrolling === "auto" && scrollWheel))) return;
+  scrollPans.add(e);
+  const px = e.deltaMode === 1 ? 16 : e.deltaMode ? H : 1, side = e.shiftKey && !e.deltaX;
+  const dx = (side ? e.deltaY : e.deltaX) * px, dy = side ? 0 : e.deltaY * px, k = d3.zoomTransform(svg.node()).k;
+  svg.interrupt();
+  zoom.translateBy(svg, -dx / k, -dy / k);
+  // A zoom just before holds the point under the cursor for a moment; that point has moved, so have d3 look again.
+  const held = svg.node().__zooming?.mouse;
+  if (held) held[0] = [NaN, NaN];
+  saveScroll();
+}, { capture: true, passive: false });
+// Safari on a Mac sends a pinch as its own gesture events. Touch screens send them too, beside the touches d3 handles.
+if (!navigator.maxTouchPoints) {
+  const on = (t, f) => svg.node().addEventListener(t, e => { e.preventDefault(); f(e); }, { passive: false });
+  on("gesturestart", () => { svg.interrupt(); pinch = { k: d3.zoomTransform(svg.node()).k }; });
+  on("gesturechange", e => { if (pinch) zoom.scaleTo(svg, pinch.k * e.scale, d3.pointer(e, svg.node())); });
+  on("gestureend", () => { pinch = null; saveScroll(); });
+}
 // Keyboard or pointer: a session's focus ring shows only after Tab, never after a click.
 addEventListener("keydown", e => { if (e.key === "Tab") document.documentElement.classList.add("kbd"); }, true);
 addEventListener("pointerdown", () => document.documentElement.classList.remove("kbd"), true);
-svg.on("mousemove.pan", e => panReady(e.shiftKey));
+svg.on("mousemove.pan", e => panReady(e.shiftKey || spaceHeld));
 // ---------- selecting several sessions ----------
 // A plain drag on blank canvas draws a box; the sessions inside it are picked (Cmd or Ctrl adds to the
 // pick). Dragging any picked session moves them all. A click on blank canvas or Esc clears the pick.
@@ -125,7 +201,7 @@ svg.on("click", e => {
   if (e.target === svg.node() || e.target.closest(".hull")) { if (picked.size) setPicked(new Set()); select(null); }
 });
 svg.on("pointerdown.marquee", e => {
-  if (e.button !== 0 || e.shiftKey || e.pointerType === "touch" || e.target.closest(".node, .link-hit")) return;
+  if (e.button !== 0 || e.shiftKey || spaceHeld || e.pointerType === "touch" || e.target.closest(".node, .link-hit")) return;
   const t = d3.zoomTransform(svg.node()), at = ev => t.invert(d3.pointer(ev, svg.node()));
   const p0 = at(e), add = e.metaKey || e.ctrlKey, base = add ? new Set(picked) : new Set();
   let box = null;
@@ -517,6 +593,7 @@ function longPress(sel) {
 function drag() {
   let group = [];
   return d3.drag()
+    .filter(e => !e.ctrlKey && !e.button && !spaceHeld)
     .on("start", (e, d) => {
       if (!e.active) sim.alphaTarget(0.3).restart();
       group = (picked.has(d) ? [...picked].filter(n => vNodes.includes(n)) : [d]).map(n => ({ n, dx: n.x - d.x, dy: n.y - d.y }));
@@ -1556,6 +1633,14 @@ const themeButtons = document.querySelectorAll("#theme [data-theme-choice]");
 const showTheme = () => themeButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeChoice === window.kaiusapTheme.get())));
 themeButtons.forEach(b => b.addEventListener("click", () => { window.kaiusapTheme.set(b.dataset.themeChoice); showTheme(); }));
 showTheme();
+// Scrolling: Automatic, or one answer for both the wheel and the trackpad.
+const scrollButtons = document.querySelectorAll("#scrolling [data-scroll]");
+const showScroll = () => scrollButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scroll === scrolling)));
+scrollButtons.forEach(b => b.addEventListener("click", () => {
+  scrolling = b.dataset.scroll; showScroll();
+  try { localStorage.setItem("scrolling", scrolling); } catch (e) {}
+}));
+showScroll();
 // ---------- pins and layout ----------
 // Pin and Unpin act on the selection (a box selection, or the session open in the panel), else on every
 // session; neither moves anything. Tidy is the one that moves: it re-runs the layout so unpinned sessions settle.

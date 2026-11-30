@@ -143,7 +143,7 @@ On a phone, the session and **This machine** take turns: one is open and the oth
 
 - Drag a circle, or a selected group, to move it; conversation partners follow, and where you drop it, it stays. Double-click to let it go again.
 - **Pin**, **Unpin** and **Tidy** (P, U, T) act on the selection, or on everything when nothing is selected.
-- Shift-drag to move the map, and scroll or pinch to zoom. The zoom bar can also centre the selection or fit everything in view.
+- To move the map, drag with two fingers on a trackpad, with the mouse wheel pressed, or with Space or Shift held. Pinch or roll the wheel to zoom. If scrolling does the wrong one, set **Scrolling** in the menu (☰). The zoom bar can also centre the selection or fit everything in view.
 
 Your layout is kept by the map, so it's still there after a refresh or a restart, and every map you open shows the same one. Phones have a layout of their own, since a phone's screen is a different shape. When you pin, move or unpin a pinned circle, the change follows in your other open maps. The zoom is kept in each browser.
 
@@ -163,7 +163,7 @@ Click a line, or a conversation in a session's panel, to see its messages groupe
 
 The panel and the Key open as sheets from the bottom of the screen, one at a time.
 
-The menu (☰) shows or hides sessions with no handle, and switches between light, dark and system mode. The funnel beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set the funnel is lit and names it; search still finds the hidden sessions.
+The menu (☰) shows or hides sessions with no handle, sets what scrolling does (not on touch screens), and switches between light, dark and system mode. The funnel beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set the funnel is lit and names it; search still finds the hidden sessions.
 
 ## Key
 
