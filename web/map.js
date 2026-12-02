@@ -317,16 +317,34 @@ let linkSel, headSel, hitSel, flowSel, nodeSel, hullSel;
 const widthScale = d3.scaleSqrt().domain([1, 15]).range([1.2, 6]);
 const fade = m => m < 60 ? 0.85 : m < 1440 ? 0.55 : 0.35; // DS floor 0.35
 
+// The fading (highlight): lit is the id of the session whose connections are lit, so a redraw draws the
+// fading in with each session's and line's classes. Resetting the classes and fading them again after
+// would restart their fade transition, a blink at every refresh. held is the session being dragged: its
+// fading holds until the drag ends, since the circle is redrawn a frame behind the pointer and a quick
+// drag would otherwise leave and re-enter it, or pass over other sessions.
+let lit = null, held = null;
+// What the fading keeps: the lit sessions (the hovered one, or every picked one when it's picked) and the
+// sessions next to them, by id. Null when nothing is lit.
+function lighting() {
+  const d = lit && vNodes.find(n => n.id === lit);
+  if (!d) return null;
+  const from = new Set((picked.has(d) ? [...picked].filter(n => vNodes.includes(n)) : [d]).map(n => n.id));
+  const near = new Set(from);
+  const end = x => x.id ?? x;
+  vLinks.forEach(l => { if (from.has(end(l.source))) near.add(end(l.target)); if (from.has(end(l.target))) near.add(end(l.source)); });
+  return { near, dimLink: l => !from.has(end(l.source)) && !from.has(end(l.target)) };
+}
 function render(alpha = 0.8) {
   visible();
-  linkSel = gLink.selectAll("line.link").data(vLinks, l => key(l)).join("line").attr("class", "link")
+  const lt = lighting();
+  linkSel = gLink.selectAll("line.link").data(vLinks, l => key(l)).join("line").attr("class", l => lt?.dimLink(l) ? "link dimmed" : "link")
     .attr("stroke-width", l => l.lineage ? 1 : widthScale(l.count))
     .attr("stroke-dasharray", l => l.lineage ? "2 4" : null)
     .attr("stroke-opacity", l => l.lineage ? 0.6 : fade(l.last))
     // An owed reply's blue dashes carry the colour; its line stays grey so they stand alone.
     .classed("recent", l => !l.lineage && !l.open && l.last < 60);
   // Where the last message went: the line with an open arrowhead at the recipient's end, in place of the plain line.
-  headSel = gLink.selectAll("path.link-head").data(vLinks.filter(l => lastTo(l)), l => key(l)).join("path").attr("class", "link-head")
+  headSel = gLink.selectAll("path.link-head").data(vLinks.filter(l => lastTo(l)), l => key(l)).join("path").attr("class", l => lt?.dimLink(l) ? "link-head dimmed" : "link-head")
     .attr("fill-opacity", l => fade(l.last))
     .classed("recent", l => !l.open && l.last < 60);
   hitSel = gLink.selectAll("line.link-hit").data(vLinks.filter(l => !l.lineage), l => key(l)).join("line").attr("class", "link-hit")
@@ -377,7 +395,8 @@ function render(alpha = 0.8) {
         openCtx(d, e);
       })
       .on("keydown", (e, d) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select({ type: "node", d }); } })
-      .on("mouseenter", (e, d) => highlight(d)).on("mouseleave", () => highlight(null));
+      // During a drag the fading stays on the dragged session (drag()), so a quick drag can't blink it.
+      .on("mouseenter", (e, d) => { if (!held) highlight(d); }).on("mouseleave", () => { if (!held) highlight(null); });
     return g;
   });
   updateNodes();
@@ -417,7 +436,8 @@ function layDots() {
 stillMotion.addEventListener("change", layDots);
 function updateNodes() {
   showPinControls();
-  nodeSel.attr("class", d => `node ${d.spawned ? "spawned" : ""} ${d.named ? "" : "unnamed"} ${d.state === "stored" ? "off" : ""} ${d.released ? "released" : ""} ${selected?.type === "node" && selected.d === d ? "selected" : ""} ${picked.has(d) ? "picked" : ""}`)
+  const lt = lighting();
+  nodeSel.attr("class", d => `node ${lt && !lt.near.has(d.id) ? "dimmed" : ""} ${d.spawned ? "spawned" : ""} ${d.named ? "" : "unnamed"} ${d.state === "stored" ? "off" : ""} ${d.released ? "released" : ""} ${selected?.type === "node" && selected.d === d ? "selected" : ""} ${picked.has(d) ? "picked" : ""}`)
     .attr("aria-label", d => `${label(d)}, ${d.provider}, ${statusText(d)}${runningText(d) ? ", running " + runningText(d) : ""}`);
   nodeSel.select(".body").attr("r", d => d.r).attr("fill", d => css(providerOf(d.provider).fill));
   nodeSel.select(".ring").attr("r", d => d.r + 4).attr("class", d => `ring ${d.state}`);
@@ -606,20 +626,29 @@ function drag() {
       if (!e.active) sim.alphaTarget(0.3).restart();
       group = (picked.has(d) ? [...picked].filter(n => vNodes.includes(n)) : [d]).map(n => ({ n, dx: n.x - d.x, dy: n.y - d.y }));
       group.forEach(({ n }) => { n.fx = n.x; n.fy = n.y; });
+      // A mouse only: touch has no hover fading, so a finger's drag doesn't start any.
+      if (e.sourceEvent instanceof MouseEvent) { held = d; highlight(d); }
     })
     .on("drag", e => { group.forEach(({ n, dx, dy }) => { n.fx = e.x + dx; n.fy = e.y + dy; }); })
-    .on("end", e => { if (!e.active) sim.alphaTarget(0); group.forEach(({ n }) => { n.pinned = true; }); updateNodes(); saveLayout(); });
+    .on("end", e => {
+      if (!e.active) sim.alphaTarget(0);
+      group.forEach(({ n }) => { n.pinned = true; }); updateNodes(); saveLayout();
+      // Let go: keep the fading only if the pointer is still over a session.
+      if (held) {
+        held = null;
+        const over = document.elementFromPoint(e.sourceEvent.clientX, e.sourceEvent.clientY)?.closest(".node");
+        highlight(over ? d3.select(over).datum() : null);
+      }
+    });
 }
 
 // Hovering a session fades what isn't connected to it. Hovering one in a box selection fades what isn't
 // connected to any selected session.
 function highlight(d) {
-  if (!d) { gNode.selectAll(".node").classed("dimmed", false); gLink.selectAll(".link, .link-head").classed("dimmed", false); return; }
-  const from = picked.has(d) ? new Set([...picked].filter(n => vNodes.includes(n))) : new Set([d]);
-  const near = new Set([...from].map(n => n.id));
-  vLinks.forEach(l => { if (from.has(l.source)) near.add(l.target.id); if (from.has(l.target)) near.add(l.source.id); });
-  nodeSel.classed("dimmed", n => !near.has(n.id));
-  for (const s of [linkSel, headSel]) s.classed("dimmed", l => !from.has(l.source) && !from.has(l.target));
+  lit = d?.id ?? null;
+  const lt = lighting();
+  nodeSel.classed("dimmed", n => !!lt && !lt.near.has(n.id));
+  for (const s of [linkSel, headSel]) s.classed("dimmed", l => !!lt && lt.dimLink(l));
 }
 
 // ---------- live data ----------
