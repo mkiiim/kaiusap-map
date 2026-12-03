@@ -98,7 +98,11 @@ const zoom = d3.zoom().scaleExtent([kMin, 2.5])
     const d = -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode ? 1 : 0.002);
     return e.ctrlKey ? Math.max(-0.4, Math.min(0.4, d * 10)) : d;
   })
-  .on("zoom", e => { root.attr("transform", e.transform); showZoom(e.transform.k); })
+  .on("zoom", e => {
+    root.attr("transform", e.transform); showZoom(e.transform.k);
+    // The chevrons along a line are spaced on screen, so a zoom that changes the scale redraws them.
+    if (e.transform.k !== drawnK) drawHeads();
+  })
   .on("end", e => { if (e.sourceEvent) saveLayout(); });
 // A double tap zooms in on a touch screen, so a phone, which hides the zoom buttons, has a one-finger zoom
 // (WCAG 2.5.1). d3 handles the double tap itself and calls this listener; with a mouse, double-click stays off.
@@ -487,8 +491,7 @@ function ticked() {
   hullSel.select("text").attr("x", g => d3.min(g.hull, p => p[0]) + 6).attr("y", g => d3.min(g.hull, p => p[1]) - 6);
   const pos = sel => sel.attr("x1", l => l.source.x).attr("y1", l => l.source.y).attr("x2", l => l.target.x).attr("y2", l => l.target.y);
   pos(linkSel); pos(hitSel);
-  linkSel.attr("display", l => (l.head = head(l)) ? "none" : null);
-  headSel.attr("display", l => l.head ? null : "none").attr("d", l => l.head);
+  drawHeads();
   // flow runs from the sender toward the session that owes the reply
   // select (not selectAll) passes each pair's current link down to its lines.
   flowSel.each(function (h) {
@@ -547,24 +550,58 @@ function lastTo(l) {
   const m = l.messages.reduce((a, b) => (b.ago <= a.ago ? b : a)), id = m.toNode ?? m.to;
   return id === nid(l.source) ? l.source : id === nid(l.target) ? l.target : null;
 }
-// A line and its open arrowhead as one filled shape: drawn apart, translucent parts darken where they overlap or
-// leave a gap where they don't. The point sits `gap` outside the recipient's circle and the line fills the angle up to
-// it. On a thick line the arrowhead grows to stay `over` px wider each side. None when the two circles nearly touch.
-const HEAD = { gap: 6, long: 6, half: 5, over: 3, stroke: 2 };
+// A line, its open arrowhead and its chevrons as one filled shape: drawn apart, translucent parts darken where they
+// overlap or leave a gap where they don't. The arrowhead's point sits `gap` outside the recipient's circle;
+// chevrons point the same way along the line, one at its middle and on a long line one every `every` px on screen,
+// evenly spaced between the sender's ring and the arrowhead. Each chevron heads the piece of line behind it, which
+// fills the angle up to its point, and the next piece starts `sep` px clear of that point, with a wedge cut out of
+// its end at the chevron's angle: a run of arrows, each nested in the next. Their wings
+// reach `wing` px past the line's edge at most (the arrowhead's at least `half` px each side), at the arrowhead's
+// angle; a chevron's arms are as thick as the line within `arm` px, so a quiet line's chevrons stay light. A line
+// with a reply owed has no chevrons (the hook beside it runs its length), nor does a very short one. No arrowhead
+// at all when the two circles nearly touch.
+const HEAD = { gap: 6, long: 6, half: 5, wing: 3, stroke: 2, sep: 1.25, every: 400, arm: [0.6, 1.25] };
 function head(l) {
   const b = lastTo(l), a = b && (b === l.source ? l.target : l.source);
   if (!b?.r) return null;
   const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy), tip = b.r + HEAD.gap, c = widthScale(l.count) / 2;
-  const half = Math.max(HEAD.half, c + HEAD.over), long = HEAD.long * half / HEAD.half, r = HEAD.stroke / 2;
+  const half = Math.max(HEAD.half, c + HEAD.wing), long = HEAD.long * half / HEAD.half, r = HEAD.stroke / 2;
   if (!len || len - a.r - HEAD.gap < tip + long + 4) return null;
-  // Points are d px back from the recipient's centre and w px to one side. The line's edge meets the arrowhead's
-  // inner edge at `join`.
-  const u = [dx / len, dy / len], h = Math.hypot(half, long), sin = half / h, cos = long / h;
+  // Points are d px back from the recipient's centre and w px to one side.
+  const u = [dx / len, dy / len];
   const p = (d, w) => `${(b.x - u[0] * d - u[1] * w).toFixed(2)} ${(b.y - u[1] * d + u[0] * w).toFixed(2)}`;
-  const arc = `A${r} ${r} 0 0 0 `, join = tip + (r + c * cos) / sin, end = tip + long;
-  return `M${p(len, c)}L${p(join, c)}L${p(end + r * sin, half - r * cos)}${arc}${p(end - r * sin, half + r * cos)}`
-    + `L${p(tip - r * sin, r * cos)}${arc}${p(tip - r * sin, -r * cos)}L${p(end - r * sin, -half - r * cos)}`
-    + `${arc}${p(end + r * sin, -half + r * cos)}L${p(join, -c)}L${p(len, -c)}Z`;
+  // A piece of line from d1 with an open arrowhead at its end, pointing at t: `hw` px each side, `lg` px long, arms
+  // `rr` px either side of centre. The line's edge meets the arrowhead's inner edge at `join`. Every arrowhead has
+  // the same angle (sn, cs). A notched piece follows a chevron: its end is a wedge whose point is at d1 and whose
+  // sides run parallel to that chevron's.
+  const sn = HEAD.half / Math.hypot(HEAD.half, HEAD.long), cs = HEAD.long / Math.hypot(HEAD.half, HEAD.long);
+  const arrow = (d1, notch, t, hw, lg, rr) => {
+    const A = `A${rr} ${rr} 0 0 0 `, join = t + (rr + c * cs) / sn, e = t + lg, d0 = notch ? d1 + c * cs / sn : d1;
+    return `M${p(d0, c)}L${p(join, c)}L${p(e + rr * sn, hw - rr * cs)}${A}${p(e - rr * sn, hw + rr * cs)}`
+      + `L${p(t - rr * sn, rr * cs)}${A}${p(t - rr * sn, -rr * cs)}L${p(e - rr * sn, -hw - rr * cs)}`
+      + `${A}${p(e + rr * sn, -hw + rr * cs)}L${p(join, -c)}L${p(d0, -c)}${notch ? `L${p(d1, 0)}` : ""}Z`;
+  };
+  const mh = c + Math.min(HEAD.wing, Math.max(1.5, 1.5 * c + 1)), ml = HEAD.long * mh / HEAD.half;
+  const mr = Math.min(HEAD.arm[1], Math.max(HEAD.arm[0], c)), end = tip + long + r;
+  // The run between the sender's ring and the arrowhead's back, and how many chevrons fit, at the current zoom.
+  const to = len - a.r - HEAD.gap, run = to - end, n = l.owers?.size || l.open ? 0
+    : run < 3 * ml + 4 * HEAD.sep ? 0 : Math.max(1, Math.round(run * drawnK / HEAD.every) - 1);
+  // From the sender to the recipient: an arrow to each chevron, then the last one to the arrowhead.
+  let d = len, out = "";
+  for (let i = n; i >= 1; i--) {
+    const t = end + run * i / (n + 1) - ml / 2;
+    out += arrow(d, i < n, t, mh, ml, mr);
+    d = t - (mr + HEAD.sep) / sn;
+  }
+  return out + arrow(d, n > 0, tip, half, long, r);
+}
+// The lines with arrowheads, at the current zoom: the plain line is hidden where its arrowhead is drawn.
+let drawnK = 1;
+function drawHeads() {
+  if (!linkSel) return;
+  drawnK = d3.zoomTransform(svg.node()).k;
+  linkSel.attr("display", l => (l.head = head(l)) ? "none" : null);
+  headSel.attr("display", l => l.head ? null : "none").attr("d", l => l.head);
 }
 function other(l, id) { return l.source.id === id ? l.target : l.source; }
 // The reply still owed: dashes leave the turn at the sending dashes' speed (12px/s, 11px apart) and ease out along
