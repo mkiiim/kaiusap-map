@@ -492,6 +492,14 @@ def make_handler(hub, port, names=()):
         def log_message(self, fmt, *args):
             pass
 
+        def handle(self):
+            # A page that closes or reloads mid-reply is normal, not an error: drop it quietly. Windows reports it
+            # as ConnectionAbortedError, macOS and Linux as BrokenPipeError or ConnectionResetError.
+            try:
+                super().handle()
+            except ConnectionError:
+                pass
+
         def do_GET(self):
             # Refuse other Host headers, so a DNS-rebinding page can't read this.
             if self.headers.get("Host") not in allowed_hosts:
@@ -631,7 +639,7 @@ def make_handler(hub, port, names=()):
                     elif not sent:
                         self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
+            except ConnectionError:
                 pass
             finally:
                 hub.disconnect()
@@ -827,6 +835,9 @@ def main():
     ap.add_argument("--tailnet", action="store_true",
                     help="also listen on this Mac's Tailscale address, for your own tailnet devices")
     args = ap.parse_args()
+    if args.command != "run" and os.name == "nt":
+        # They rely on ps, signals and start_new_session, none of which Windows has.
+        sys.exit(f"kaiusap-map: {args.command} doesn't work on Windows yet. Run {self_command()} --open in a terminal instead; Ctrl-C stops it.")
     if args.command != "run":
         sys.exit({"start": cmd_start, "stop": cmd_stop, "status": cmd_status}[args.command](args))
 
