@@ -62,5 +62,12 @@ window.kaiusapDemo = () => {
     n.named = true;
     n.demo = true;
   });
-  return { nodes, links, subjects };
+  // Turns that come and go, so the running ring and the waves show: each session starts its first turn `at` seconds
+  // in, runs `on` seconds, rests `off` seconds, and repeats. Uneven, so the three are never in step.
+  const turns = [
+    { id: "atlas-cld-impl", at: 0, on: 11, off: 4 },
+    { id: "relay-cld", at: 3.4, on: 8, off: 5 },
+    { id: "dns-cld", at: 6.7, on: 6, off: 7 },
+  ];
+  return { nodes, links, subjects, turns };
 };

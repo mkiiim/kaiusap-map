@@ -9,14 +9,16 @@ else of kaiusap: no read, send, reply, iam, release, moot or pause.
 Serves the page on 127.0.0.1 and pushes state to it over Server-Sent Events.
 Polls only while at least one page is connected.
 
-Two actions besides reading. POST /api/focus brings a session's terminal
+Three actions besides reading. POST /api/focus brings a session's terminal
 window to the front (focus.py: Ghostty or Terminal.app, on macOS), for a
 session kaiusap reports in an attached tmux session, or outside tmux in a
 titled Ghostty split. It never touches kaiusap, and changes nothing in tmux:
 it only lists clients. POST /api/layout saves where the map's sessions sit
 and which are pinned, one layout for desktops and one for phones, in
 layouts.json in the server's state folder; pin changes go on to the other
-open maps with the same layout. Neither touches kaiusap.
+open maps with the same layout. POST /api/settings/waves saves the ocean
+waves' tuning sliders to settings.toml in the config folder, and only when
+that file says `tuning = true`. None touches kaiusap.
 
 Installed, it's the `kaiusap-map` command, with web/ beside this file; in the
 repo it runs as `python3 server/kaiusap_map.py`, with web/ one folder up.
@@ -25,6 +27,7 @@ repo it runs as `python3 server/kaiusap_map.py`, with web/ one folder up.
 __version__ = "0.2.15"
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -33,11 +36,14 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import tomllib
 import webbrowser
 from collections import deque
 from datetime import datetime, timezone
+from decimal import Decimal
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -464,6 +470,178 @@ class Layouts:
                 print(f"kaiusap-map: couldn't save layouts to {self.path}: {e}", file=sys.stderr, flush=True)
 
 
+# ---------- settings file ----------
+# settings.toml in the config folder: the map's own settings, which the owner edits by hand. Today it holds only the
+# ocean waves' tuning. [waves] tuning = true shows the tuning sliders in the page's View options, and lets them write
+# their values back here; each [waves.<look>.<theme>] table overrides the page's built-in values for that look in
+# that theme. Anything missing, or that doesn't check out, falls back to the built-in value (with a warning in the
+# server's log), so a broken file never stops the map.
+
+SETTINGS_THEMES = ("light", "dark")
+# Each value's (min, max, step), as the page's sliders have them (TUNE in web/map.js).
+WAVE_RANGES = {
+    "water": {"every": (0.2, 2, 0.05), "speed": (40, 200, 5), "fade": (60, 600, 10), "strength": (0.2, 4, 0.05)},
+    "rings": {"every": (0.2, 2, 0.05), "speed": (10, 120, 1), "fade": (60, 600, 5), "strength": (0.02, 1, 0.01)},
+}
+# The built-in values (TUNED in web/map.js).
+WAVE_DEFAULTS = {
+    "water": {"light": {"every": 1.7, "speed": 50, "fade": 150, "strength": 0.5},
+              "dark": {"every": 1.7, "speed": 50, "fade": 150, "strength": 2.45}},
+    "rings": {"light": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.07},
+              "dark": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.36}},
+}
+SETTINGS_BODY = 4096  # bytes one save may send
+SETTINGS_HEADER = ("# kaiusap-map settings. The map rewrites this file when its tuning sliders move\n"
+                   "# ([waves] tuning = true), so comments added here don't survive that.\n\n")
+_settings_lock = threading.Lock()
+_settings_warned = set()
+
+
+def settings_file():
+    """$XDG_CONFIG_HOME/kaiusap-map/settings.toml, else ~/.config/kaiusap-map/settings.toml. Looked up on each
+    call, so a test can point it elsewhere."""
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kaiusap-map" / "settings.toml"
+
+
+def settings_warn(msg):
+    # Each problem once per run: the page asks for the settings on every load.
+    if msg not in _settings_warned:
+        _settings_warned.add(msg)
+        print(f"kaiusap-map: {settings_file()}: {msg}", file=sys.stderr, flush=True)
+
+
+def load_settings_raw():
+    """The file as tomllib reads it; {} when it's missing, and {} with a warning when it can't be read or parsed."""
+    try:
+        with open(settings_file(), "rb") as f:
+            return tomllib.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        settings_warn(f"can't read it ({e}); using the built-in settings")
+        return {}
+
+
+def wave_value(look, key, v):
+    """v as a number for that slider, or None when it isn't a number in its range."""
+    lo, hi, _ = WAVE_RANGES[look][key]
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+        return None
+    return v
+
+
+def read_settings():
+    """The settings the page uses: the built-in ones, with whatever checks out in the file over them."""
+    raw = load_settings_raw()
+    out = {"waves": {"tuning": False, **{look: {t: dict(v) for t, v in themes.items()} for look, themes in WAVE_DEFAULTS.items()}}}
+    waves = raw.get("waves", {})
+    if not isinstance(waves, dict):
+        settings_warn("[waves] isn't a table; ignored")
+        return out
+    if "tuning" in waves:
+        if isinstance(waves["tuning"], bool):
+            out["waves"]["tuning"] = waves["tuning"]
+        else:
+            settings_warn("waves.tuning isn't true or false; ignored")
+    for look, themes in waves.items():
+        if look == "tuning":
+            continue
+        if look not in WAVE_RANGES or not isinstance(themes, dict):
+            settings_warn(f"waves.{look} isn't a known look; ignored")
+            continue
+        for theme, values in themes.items():
+            if theme not in SETTINGS_THEMES or not isinstance(values, dict):
+                settings_warn(f"waves.{look}.{theme} isn't light or dark; ignored")
+                continue
+            for key, v in values.items():
+                if key not in WAVE_RANGES[look]:
+                    settings_warn(f"waves.{look}.{theme}.{key} isn't a known setting; ignored")
+                elif wave_value(look, key, v) is None:
+                    lo, hi, _ = WAVE_RANGES[look][key]
+                    settings_warn(f"waves.{look}.{theme}.{key} = {v!r} isn't a number from {lo} to {hi}; ignored")
+                else:
+                    out["waves"][look][theme][key] = v
+    return out
+
+
+def on_step(v, step):
+    """v rounded to the slider's step, written as briefly as it can be: 45 rather than 45.0, 0.3 rather than
+    0.30000000000000004."""
+    places = max(0, -Decimal(str(step)).as_tuple().exponent)
+    r = round(round(v / step) * step, places)
+    return int(r) if places == 0 else r
+
+
+def toml_key(k):
+    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else json.dumps(k, ensure_ascii=False)
+
+
+def toml_value(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float) and (v != v or v in (float("inf"), float("-inf"))):
+        return "nan" if v != v else ("inf" if v > 0 else "-inf")
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if hasattr(v, "isoformat"):  # a date, time or date-time
+        return v.isoformat()
+    if isinstance(v, list):
+        return "[" + ", ".join(toml_value(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{toml_key(k)} = {toml_value(x)}" for k, x in v.items()) + "}"
+    raise TypeError(f"can't write {type(v).__name__} to TOML")
+
+
+def toml_dumps(d, path=()):
+    """d as TOML: its plain values, then each table under its own header. Enough for what tomllib reads back from
+    a settings file; arrays of tables come back as inline tables."""
+    plain = {k: v for k, v in d.items() if not isinstance(v, dict)}
+    tables = {k: v for k, v in d.items() if isinstance(v, dict)}
+    out = ""
+    if path and (plain or not tables):
+        out += f"[{'.'.join(toml_key(p) for p in path)}]\n"
+    out += "".join(f"{toml_key(k)} = {toml_value(v)}\n" for k, v in plain.items())
+    for k, v in tables.items():
+        sub = toml_dumps(v, path + (k,))
+        out += ("\n" if out else "") + sub
+    return out
+
+
+def save_wave_settings(look, theme, values):
+    """Write one look and theme's values into the file, keeping everything else in it. Returns an HTTP status:
+    403 unless the file, read now, has [waves] tuning = true; 500 when it can't be written."""
+    with _settings_lock:
+        raw = load_settings_raw()
+        waves = raw.get("waves")
+        if not isinstance(waves, dict) or waves.get("tuning") is not True:
+            return HTTPStatus.FORBIDDEN
+        themes = waves.get(look) if isinstance(waves.get(look), dict) else {}
+        table = themes.get(theme) if isinstance(themes.get(theme), dict) else {}
+        table.update({k: on_step(v, WAVE_RANGES[look][k][2]) for k, v in values.items()})
+        themes[theme] = table
+        waves[look] = themes
+        path = settings_file()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".settings-", suffix=".toml")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(SETTINGS_HEADER + toml_dumps(raw))
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, path)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+                raise
+        except (OSError, TypeError) as e:
+            print(f"kaiusap-map: couldn't save the settings to {path}: {e}", file=sys.stderr, flush=True)
+            return HTTPStatus.INTERNAL_SERVER_ERROR
+        return HTTPStatus.OK
+
+
 def machine_name():
     """This machine's name for the summary title: its host name without .local, else its address."""
     name = socket.gethostname().strip()
@@ -509,6 +687,8 @@ def make_handler(hub, port, names=()):
                 return self.body(hub.payload.encode(), "application/json")
             if path == "/api/events":
                 return self.events()
+            if path == "/api/settings":
+                return self.body(json.dumps(read_settings()).encode(), "application/json")
             self.static(path)
 
         def do_POST(self):
@@ -520,6 +700,8 @@ def make_handler(hub, port, names=()):
                 return self.send_error(HTTPStatus.FORBIDDEN)
             if self.path == "/api/layout":
                 return self.save_layout()
+            if self.path == "/api/settings/waves":
+                return self.save_waves()
             if self.path != "/api/focus":
                 return self.send_error(HTTPStatus.NOT_FOUND)
             try:
@@ -573,6 +755,28 @@ def make_handler(hub, port, names=()):
                 clean[sid] = e
             if not hub.layouts.save(key, tab, clean):
                 return self.send_error(HTTPStatus.BAD_REQUEST)
+            self.body(b'{"ok": true}', "application/json")
+
+        def save_waves(self):
+            # {"look": "rings", "theme": "dark", "values": {"speed": 45, ...}}: some or all of one look and theme's
+            # values. Anything else, or a value out of its slider's range, is refused whole.
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self.send_error(HTTPStatus.BAD_REQUEST)
+            if not 0 < n <= SETTINGS_BODY:
+                return self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE if n > 0 else HTTPStatus.BAD_REQUEST)
+            try:
+                req = json.loads(self.rfile.read(n))
+            except (ValueError, json.JSONDecodeError):
+                return self.send_error(HTTPStatus.BAD_REQUEST)
+            look, theme, values = (req.get(k) for k in ("look", "theme", "values")) if isinstance(req, dict) else (None,) * 3
+            if (look not in WAVE_RANGES or theme not in SETTINGS_THEMES or not isinstance(values, dict) or not values
+                    or any(k not in WAVE_RANGES[look] or wave_value(look, k, v) is None for k, v in values.items())):
+                return self.send_error(HTTPStatus.BAD_REQUEST)
+            status = save_wave_settings(look, theme, values)
+            if status != HTTPStatus.OK:
+                return self.send_error(status)
             self.body(b'{"ok": true}', "application/json")
 
         def body(self, data, ctype):

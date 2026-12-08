@@ -1,11 +1,18 @@
 """Tests for the map's server. Standard library only; run from the repo with: python3 -m unittest discover tests"""
 
+import json
+import os
 import socket
 import sys
+import tempfile
 import threading
 import time
+import tomllib
 import unittest
+from contextlib import redirect_stderr
+from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from io import StringIO
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
@@ -93,6 +100,144 @@ class ClientGoesAway(unittest.TestCase):
                 self.get(port, path)
                 self.settle()
                 self.assertEqual(self.errors, [])
+
+
+class SettingsFile(unittest.TestCase):
+    """settings.toml: the waves' tuning, read over the built-in values and written by the sliders when allowed."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        old = os.environ.get("XDG_CONFIG_HOME")
+        os.environ["XDG_CONFIG_HOME"] = self.dir.name
+        self.addCleanup(lambda: os.environ.pop("XDG_CONFIG_HOME") if old is None else os.environ.__setitem__("XDG_CONFIG_HOME", old))
+        km._settings_warned.clear()
+        self.file = Path(self.dir.name) / "kaiusap-map" / "settings.toml"
+
+    def write(self, text):
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        self.file.write_text(text)
+
+    def read(self):
+        err = StringIO()
+        with redirect_stderr(err):
+            s = km.read_settings()
+        return s, err.getvalue()
+
+    def serve(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), km.make_handler(km.Hub(None, 1.0, True), port))
+        httpd.daemon_threads = True
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return port
+
+    def post(self, port, body):
+        c = HTTPConnection("127.0.0.1", port, timeout=5)
+        data = json.dumps(body).encode()
+        with redirect_stderr(StringIO()):  # BaseHTTPRequestHandler's own error lines
+            c.request("POST", "/api/settings/waves", data, {
+                "Host": f"127.0.0.1:{port}", "Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"})
+            r = c.getresponse()
+            r.read()
+        c.close()
+        return r.status
+
+    def test_defaults_when_missing(self):
+        s, err = self.read()
+        self.assertFalse(s["waves"]["tuning"])
+        self.assertEqual(s["waves"]["rings"]["dark"], km.WAVE_DEFAULTS["rings"]["dark"])
+        self.assertEqual(s["waves"]["water"]["light"], km.WAVE_DEFAULTS["water"]["light"])
+        self.assertEqual(err, "")
+
+    def test_overrides(self):
+        self.write("[waves]\ntuning = true\n\n[waves.rings.dark]\nspeed = 60\nstrength = 0.5\n")
+        s, err = self.read()
+        self.assertTrue(s["waves"]["tuning"])
+        self.assertEqual(s["waves"]["rings"]["dark"]["speed"], 60)
+        self.assertEqual(s["waves"]["rings"]["dark"]["strength"], 0.5)
+        self.assertEqual(s["waves"]["rings"]["dark"]["fade"], km.WAVE_DEFAULTS["rings"]["dark"]["fade"])
+        self.assertEqual(s["waves"]["rings"]["light"], km.WAVE_DEFAULTS["rings"]["light"])
+        self.assertEqual(err, "")
+
+    def test_bad_values_ignored(self):
+        self.write('[waves]\ntuning = "yes"\n\n[waves.water.light]\nspeed = 9999\nfade = "far"\nevery = true\n'
+                   'colour = 3\nstrength = 1\n\n[waves.water.dusk]\nspeed = 50\n\n[waves.lava]\nx = 1\n')
+        s, err = self.read()
+        self.assertFalse(s["waves"]["tuning"])
+        light = s["waves"]["water"]["light"]
+        for k in ("speed", "fade", "every"):
+            self.assertEqual(light[k], km.WAVE_DEFAULTS["water"]["light"][k])
+        self.assertEqual(light["strength"], 1)
+        self.assertNotIn("dusk", s["waves"]["water"])
+        for bit in ("tuning", "speed", "fade", "every", "colour", "dusk", "lava"):
+            self.assertIn(bit, err)
+
+    def test_unreadable_file(self):
+        self.write("[waves\ntuning = ")
+        s, err = self.read()
+        self.assertEqual(s["waves"]["rings"], km.WAVE_DEFAULTS["rings"])
+        self.assertIn("can't read it", err)
+
+    def test_post_refused_when_tuning_off(self):
+        port = self.serve()
+        body = {"look": "rings", "theme": "light", "values": {"speed": 50}}
+        self.assertEqual(self.post(port, body), 403)  # no file
+        self.assertFalse(self.file.exists())
+        self.write("[waves]\ntuning = false\n")
+        self.assertEqual(self.post(port, body), 403)
+        self.assertEqual(self.file.read_text(), "[waves]\ntuning = false\n")
+
+    def test_post_writes_and_round_trips(self):
+        self.write('top = "kept"\n\n[waves]\ntuning = true\n\n[waves.water.dark]\nfade = 200\n\n[other]\nlist = [1, 2]\n')
+        port = self.serve()
+        values = {"every": 0.30000000000000004, "speed": 45.0, "fade": 333, "strength": 0.07}
+        self.assertEqual(self.post(port, {"look": "rings", "theme": "dark", "values": values}), 200)
+        text = self.file.read_text()
+        self.assertTrue(text.startswith("# kaiusap-map settings."))
+        self.assertIn("every = 0.3\n", text)
+        self.assertIn("speed = 45\n", text)
+        self.assertIn("fade = 335\n", text)  # to the 5 px step
+        raw = tomllib.loads(text)
+        self.assertEqual(raw["top"], "kept")
+        self.assertEqual(raw["other"], {"list": [1, 2]})
+        self.assertIs(raw["waves"]["tuning"], True)
+        self.assertEqual(raw["waves"]["water"]["dark"], {"fade": 200})
+        s, err = self.read()
+        self.assertEqual(s["waves"]["rings"]["dark"], {"every": 0.3, "speed": 45, "fade": 335, "strength": 0.07})
+        self.assertEqual(err, "")
+        self.assertEqual([p.name for p in self.file.parent.iterdir()], ["settings.toml"])  # no temp file left
+
+    def test_post_refuses_bad_requests(self):
+        self.write("[waves]\ntuning = true\n")
+        before = self.file.read_text()
+        port = self.serve()
+        for body in ({"look": "lava", "theme": "light", "values": {"speed": 50}},
+                     {"look": "rings", "theme": "dusk", "values": {"speed": 50}},
+                     {"look": "rings", "theme": "light", "values": {"colour": 1}},
+                     {"look": "rings", "theme": "light", "values": {"speed": 5000}},
+                     {"look": "rings", "theme": "light", "values": {"speed": "fast"}},
+                     {"look": "rings", "theme": "light", "values": {"speed": True}},
+                     {"look": "rings", "theme": "light", "values": {}},
+                     ["rings"]):
+            with self.subTest(body=body):
+                self.assertEqual(self.post(port, body), 400)
+        self.assertEqual(self.file.read_text(), before)
+
+    def test_get_settings(self):
+        self.write("[waves]\ntuning = true\n")
+        port = self.serve()
+        c = HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("GET", "/api/settings", headers={"Host": f"127.0.0.1:{port}"})
+        r = c.getresponse()
+        s = json.loads(r.read())
+        c.close()
+        self.assertEqual(r.status, 200)
+        self.assertTrue(s["waves"]["tuning"])
+        self.assertEqual(set(s["waves"]), {"tuning", "water", "rings"})
 
 
 if __name__ == "__main__":

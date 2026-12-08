@@ -26,12 +26,26 @@ I built the map because I found that once more than a few sessions were talking 
 
 The map only reads from kAIusap. It never reads the harnesses or sessions directly. It never sends or replies to messages, or marks them as read. kAIusap itself works the same with or without the map.
 
-| Works with |  |
-| --- | --- |
-| Systems | macOS (tested); Linux untested (**Show in terminal** and **Show in Claude** are macOS only, for now) |
-| Harnesses | Every harness kAIusap supports: Claude Code, Codex, OpenCode 1.x, OpenCode 2 |
-| Needs | [kAIusap](https://github.com/mkiiim/kaiusap) 0.2.0 or later, Python 3.12 or later, `uv` |
-| Optional | Tailscale, to open the map from your other devices |
+## Works with
+
+|  | macOS | Linux, including WSL | Windows |
+| --- | --- | --- | --- |
+| The map, in a browser | ✓ | untested | untested |
+| Sessions of every harness kAIusap supports | ✓ | untested | untested |
+| **Show in terminal** (Ghostty, Terminal.app) | ✓ | not yet supported | not yet supported |
+| **Show in Claude** (the Claude desktop app) | ✓ | no desktop app | not yet supported |
+| Opening the map from your other devices | ✓ | untested | untested |
+
+> **Windows:** `kaiusap-map start`, `stop` and `status` don't work on Windows yet. Run `kaiusap-map --open` in a terminal instead; Ctrl-C stops it.
+
+## Requirements
+
+|  | macOS | Linux, including WSL | Windows |
+| --- | --- | --- | --- |
+| [kAIusap](https://github.com/mkiiim/kaiusap) 0.2.0 or later | ✓ | ✓ | ✓ |
+| Python 3.12 or later | ✓ | ✓ | ✓ |
+| `uv` | ✓ | ✓ | ✓ |
+| Tailscale, to open the map from your other devices | optional | optional | optional |
 
 ## Install
 
@@ -163,7 +177,7 @@ Click a line, or a conversation in a session's panel, to see its messages groupe
 
 The panel and the Key open as sheets from the bottom of the screen, one at a time.
 
-The menu (☰) shows or hides sessions with no handle, sets what scrolling does (not on touch screens), and switches between light, dark and system mode. The funnel beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set the funnel is lit and names it; search still finds the hidden sessions.
+The menu (☰) shows or hides sessions with no handle, sets what scrolling does (not on touch screens), switches between light, dark and system mode, and turns on **Waves**: ripples (Water) or rings (Rings) spreading across the sea from every session with a turn running. Waves are off unless you choose them, and always off when your system asks for reduced motion. The funnel beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set the funnel is lit and names it; search still finds the hidden sessions.
 
 ## Key
 
@@ -209,13 +223,32 @@ Colour is the harness. Logo is the model provider.
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/shaded-island-dark.svg"><img src="docs/key/shaded-island-light.svg" alt="Shaded island"></picture> | Shaded rounded area | Shaded island: sessions in the same repository |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/pinned-where-you-dropped-it-dark.svg"><img src="docs/key/pinned-where-you-dropped-it-light.svg" alt="Pinned"></picture> | Small dark dot at a circle's top left | Pinned where you dropped it; double-click to release |
 
+## Settings file
+
+The map reads its settings from `~/.config/kaiusap-map/settings.toml` (or `$XDG_CONFIG_HOME/kaiusap-map/settings.toml`), which you create when you want it. Today it holds only the tuning of the ocean waves visualizer (**Waves** in the menu).
+
+```toml
+[waves]
+tuning = true     # shows the tuning sliders under Waves in the menu
+
+[waves.rings.dark]
+every = 0.9       # seconds between waves
+speed = 45        # map px a second
+fade = 125        # map px a wave travels before it's gone
+strength = 0.36
+```
+
+There are four tables, one for each look in each theme: `[waves.water.light]`, `[waves.water.dark]`, `[waves.rings.light]` and `[waves.rings.dark]`. Missing or improperly formed values are defaulted; server's log will note what's ignored. Changes are picked up on reload/refresh of the map.
+
+With `tuning = true`, moving a slider saves its value to this file straight away. The map rewrites the whole file when it does, so comments you added are lost. With `tuning = false`, or when there is no file, the sliders are hidden and values aren't written.
+
 ## What the map reads
 
 The map runs only `kaiusap who`, `kaiusap sessions` and `kaiusap messages --preview`, and only while a map page is open and visible. It never reads `~/.kaiusap/` directly, and never runs `kaiusap read`, so it marks nothing as read.
 
 It listens only on this computer (`127.0.0.1`), plus your Tailscale address with `--tailnet`, and has no login. So anything that can reach that port can see your sessions and the start of each message: other accounts on this computer and, with `--tailnet`, every device on your tailnet.
 
-The map writes one file of its own, `~/.local/state/kaiusap-map/layouts.json`, which holds where your circles sit and which are pinned. Like Show in terminal, saving a layout is open to anything that can reach the port.
+The map writes `~/.local/state/kaiusap-map/layouts.json`, which holds where your circles sit and which are pinned. Like Show in terminal, saving a layout is open to anything that can reach the port. While the settings file says `tuning = true`, the wave sliders write to the settings file too, and that is also open to anything that can reach the port.
 
 The map is read-only towards kAIusap on purpose. Sending, replying, marking messages moot, or changing handles from the map would need a new contract with kAIusap, and a much harder look at safety and security, since the map has no login.
 
