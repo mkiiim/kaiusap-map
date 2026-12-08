@@ -100,6 +100,7 @@ const zoom = d3.zoom().scaleExtent([kMin, 2.5])
   })
   .on("zoom", e => {
     root.attr("transform", e.transform); showZoom(e.transform.k);
+    if (waveFrame) drawWaves(); // the water follows in the same frame
     // The chevrons along a line are spaced on screen, so a zoom that changes the scale redraws them.
     if (e.transform.k !== drawnK) drawHeads();
   })
@@ -436,8 +437,464 @@ function layDots() {
     if (!on) return;
     g.selectAll("circle").data([-6, 0, 6]).join("circle").attr("r", 2).attr("cx", x => x).attr("cy", d.r + 25);
   });
+  wakeWaves(); // a turn may have started
 }
 stillMotion.addEventListener("change", layDots);
+// ---------- waves ----------
+// The open water between the islands stirs only where a turn is running, in one of two looks chosen in the View
+// options menu (off unless chosen, and off under reduced motion):
+// - Water: each working session sends ripples out across the water, each session on its own beat. They spread,
+//   cross and add up or cancel, and die down; with nothing running the water is perfectly still. It's a damped wave
+//   equation on a coarse grid in map coordinates. "Bounce off islands" makes the islands walls the waves reflect off
+//   and bend round; without it they pass under the islands, and only meet each other.
+// - Rings: the turn-running ring carried on out to sea, a stream of thin rings that keep growing and fade. Not
+//   simulated: each working session is a source of a travelling wave, and the water's height is the sum of them all,
+//   so where two sessions' rings cross they interfere: crests in step reinforce, a crest on a trough cancels. They
+//   pass under the islands.
+// Both are drawn in map coordinates on a canvas behind the svg, so they stay where they are on the map as it pans and
+// zooms. The loop runs only while something moves, and pauses while the tab is hidden.
+const WAVES = {
+  cell: 5,        // map px per grid cell, at the least; more when the map is large, so the grid stays within `cells`
+  cells: 60000,   // the most cells the grid has
+  margin: 360,    // open water beyond the outermost session, in map px
+  sponge: 16,     // cells along the grid's edge that soak waves up, so its edge never shows as a wall
+  hz: 60,         // simulation steps a second
+  c2max: 0.45,    // the most the wave's speed squared, in cells a step, may be, whatever the Speed slider asks: the
+                  // grid allows up to 0.5, and just under it short waves don't break up into a checkerboard
+                  // (how often, how fast and how far the waves go are tuned in the menu: see TUNE)
+  kick: 0.8,      // how far a pulse moves the water each step it lasts, at its middle, with one session working; with
+                  // n working it's kick / √n, so the sea's energy stays the same however many there are
+  rise: 10,       // steps a pulse lasts: it lifts the water and then lowers it as much, so it starts one clean ripple
+                  // about 30 map px long (water only lifted would leave a slow swell behind, as 2D waves do)
+  shore: 6,       // cells out from where a pulse starts (the session's edge, or its island's shore) that it covers
+  gain: 0.08,     // alpha per unit of slope
+  ink: 0.045,     // the most alpha for the shaded side of a ripple (--color-text-dim)
+  shine: 0.2,     // the most alpha for the lit side (--color-surface)
+  still: 1e-4,    // mean energy per water cell below which the water counts as still
+  edge: "free",   // with bouncing, an island's shore: "free" reflects a ripple the right way up, "fixed" upside down
+};
+// Rings: each working session sends out a wave from where its turn-running ring ends ((r + 4) × 1.7), a crest every
+// `every` seconds, at its own place in the cycle (wavePhase), travelling at `speed` map px a second and fading over `reach` map px. The
+// waves are summed as smooth cosines, which is what makes them interfere truly; only the drawing is sharp: a crest's
+// strength is the summed height times (height / most it could be there) to the power `sharp`, so a lone wave shows
+// as thin rings, two crests in step as one ring twice as strong, and a crest on a trough as nothing. At these values
+// the rings are 19 map px apart and about nine are out at once.
+// `every`, `speed`, `reach` and the strength (a lone crest's alpha where it leaves) are tuned in the menu (see TUNE).
+const RINGS = {
+  sharp: 6,     // how thin a crest is drawn; higher is thinner (2.8 map px across at half strength at 6)
+  px: 1.5,      // css px per cell of the field at the least, which is worked out on screen so a crest stays crisp
+  cell: 0.9,    // map px per cell at the least: zoomed in, cells grow rather than multiply, so the cost stays bounded
+};
+// Tuning, a prototype aid: How often, Speed, Fade and Strength sliders in the View options menu, per look and theme.
+// The values live in the server's settings file (settings.toml, [waves.<look>.<theme>]), read at load; the sliders
+// show only when that file says [waves] tuning = true, and then write back to it. Fade is how far a wave goes before it's gone, in map px, for both
+// looks: a ring fades to nothing over it, as (1 - run / fade)^1.5; a water ripple, damped as it travels, is down to
+// a tenth (its spreading out besides). Water's speed can't pass c2max, so its top speed depends on the grid's cell.
+// Each look has its own values in light and in dark (the same strength reads differently on each); the sliders
+// change the set for the look and theme on screen. The defaults are the owner's tuning of 2026-12-08.
+const TUNE = { // min, max, step
+  water: { every: [0.2, 2, 0.05], speed: [40, 200, 5], fade: [60, 600, 10], strength: [0.2, 4, 0.05] },
+  rings: { every: [0.2, 2, 0.05], speed: [10, 120, 1], fade: [60, 600, 5], strength: [0.02, 1, 0.01] },
+};
+const TUNED = {
+  "water-light": { every: 1.7, speed: 50, fade: 150, strength: 0.5 },
+  "water-dark": { every: 1.7, speed: 50, fade: 150, strength: 2.45 },
+  "rings-light": { every: 0.9, speed: 45, fade: 125, strength: 0.07 },
+  "rings-dark": { every: 0.9, speed: 45, fade: 125, strength: 0.36 },
+};
+// The built-in values until the settings arrive, and wherever the file has nothing (the server fills those in).
+const tuneSets = Object.fromEntries(Object.entries(TUNED).map(([key, v]) => [key, { ...v }]));
+let tuning = false; // the settings file's [waves] tuning: whether the sliders show
+const tuneKey = m => `${m}-${document.documentElement.dataset.theme === "dark" ? "dark" : "light"}`;
+const tune = { get water() { return tuneSets[tuneKey("water")]; }, get rings() { return tuneSets[tuneKey("rings")]; } };
+// One wavelength of cosine, looked up rather than worked out in the inner loop.
+const RING_COS = Float32Array.from({ length: 1024 }, (_, i) => Math.cos(2 * Math.PI * i / 1024));
+const waveCanvas = document.getElementById("waves"), waveCtx = waveCanvas.getContext("2d");
+const waveButtons = document.querySelectorAll("#waves-mode [data-waves]"), bounceOpt = document.getElementById("opt-bounce");
+let waveMode = "off", waveBounce = false;
+try { const v = localStorage.getItem("waves"); if (["off", "water", "rings"].includes(v)) waveMode = v; } catch (e) {}
+try { waveBounce = localStorage.getItem("waves-bounce") === "1"; } catch (e) {}
+let wave = null;          // the grid: {x0, y0, cs, w, h, cur, prev, wall, keep, img, off, water}
+let waveFrame = 0, waveLast = 0, waveAcc = 0, waveMaskAt = -1e9, waveMaskDirty = true, waveDrawn = false;
+let wavePaused = false;
+let waveInk = [0, 0, 0], waveShine = [255, 255, 255];
+const wavePulsed = new Map(); // session id -> the pulse (by the page's clock and its wavePhase) it last sent
+const wavePulsing = [];       // water pulses under way: {cells, step, a}
+const ringSrc = [];           // ring sources: {d, front, tail, on, phase}: how far its first and last crests have gone, map px; its wavePhase
+let ringField = null, ringRgb = [136, 136, 136];
+const waveShown = () => stillMotion.matches ? "off" : waveMode;
+const working = () => vNodes.filter(d => d.activity?.state === "working");
+// The theme's colours, read through a canvas so any CSS colour form works.
+function waveInks() {
+  const rgb = v => { waveCtx.fillStyle = "#000"; waveCtx.fillStyle = css(v) || "#000"; const s = waveCtx.fillStyle; return s.startsWith("#") ? [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)) : s.match(/\d+/g).slice(0, 3).map(Number); };
+  waveInk = rgb("--color-text-dim"); waveShine = rgb("--color-surface"); ringRgb = rgb("--color-text-mid");
+}
+// A grid around every session, with room to spare. It's built again, still water, only when a session strays
+// out of it or the map has grown or shrunk a lot, so the layout settling doesn't keep resetting the waves.
+function waveGrid() {
+  if (!vNodes.length) return null;
+  const x0 = d3.min(vNodes, d => d.x - d.r), x1 = d3.max(vNodes, d => d.x + d.r);
+  const y0 = d3.min(vNodes, d => d.y - d.r), y1 = d3.max(vNodes, d => d.y + d.r);
+  if (wave) {
+    const pad = (WAVES.sponge + 2) * wave.cs + 60, gx1 = wave.x0 + wave.w * wave.cs, gy1 = wave.y0 + wave.h * wave.cs;
+    const inside = x0 - pad >= wave.x0 && y0 - pad >= wave.y0 && x1 + pad <= gx1 && y1 + pad <= gy1;
+    const area = (x1 - x0 + 2 * WAVES.margin) * (y1 - y0 + 2 * WAVES.margin);
+    if (inside && area > wave.w * wave.h * wave.cs * wave.cs / 4) return wave;
+  }
+  const bx = x0 - WAVES.margin, by = y0 - WAVES.margin, bw = x1 - x0 + 2 * WAVES.margin, bh = y1 - y0 + 2 * WAVES.margin;
+  const cs = Math.max(WAVES.cell, Math.sqrt(bw * bh / WAVES.cells));
+  const w = Math.ceil(bw / cs), h = Math.ceil(bh / cs), n = w * h;
+  const off = document.createElement("canvas");
+  off.width = w; off.height = h;
+  const g = { x0: bx, y0: by, cs, w, h, cur: new Float32Array(n), prev: new Float32Array(n), wall: new Uint8Array(n),
+    keep: new Float32Array(n), off, octx: off.getContext("2d"), img: null, water: n };
+  g.img = g.octx.createImageData(w, h);
+  // The sponge: damping that strengthens smoothly towards the grid's edge.
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const e = Math.min(x, y, w - 1 - x, h - 1 - y), s = Math.max(0, 1 - e / WAVES.sponge);
+    g.keep[y * w + x] = e < 1 ? 0 : 1 - 0.25 * s * s;
+  }
+  wave = g; waveMaskDirty = true; wavePulsing.length = 0;
+  return g;
+}
+// The islands as walls, when the waves bounce: each repository outline, as drawn, filled into a grid-sized canvas.
+// Water caught under an island that has moved over it goes still. Without bouncing there are no walls.
+function waveMask(g) {
+  let water = 0;
+  if (!waveBounce) g.wall.fill(0);
+  else {
+    const m = document.createElement("canvas");
+    m.width = g.w; m.height = g.h;
+    const c = m.getContext("2d");
+    c.setTransform(1 / g.cs, 0, 0, 1 / g.cs, -g.x0 / g.cs, -g.y0 / g.cs);
+    for (const h of hullSel?.data() || []) c.fill(new Path2D(hullLine(h.hull)));
+    const a = c.getImageData(0, 0, g.w, g.h).data;
+    for (let i = 0; i < g.wall.length; i++) {
+      g.wall[i] = a[i * 4 + 3] > 96 ? 1 : 0;
+      if (g.wall[i]) g.cur[i] = g.prev[i] = 0;
+    }
+  }
+  for (let i = 0; i < g.wall.length; i++) if (!g.wall[i]) water++;
+  g.water = Math.max(1, water);
+  g.bounce = waveBounce; g.masked = true; waveMaskDirty = false;
+}
+// A pulse: a band of water rises and falls in a smooth bump over `rise` steps, nothing at its inner and outer edges
+// and most between. It starts at the session's edge; with walls, at the shore nearest the session, reaching further
+// out from a session deep inside a big island. Returns the cells and their weights.
+function wavePulse(g, d) {
+  const cx = (d.x - g.x0) / g.cs, cy = (d.y - g.y0) / g.cs, from = (d.r + 4) / g.cs;
+  for (let reach = from + WAVES.shore; reach < 80; reach += WAVES.shore) {
+    const r = Math.ceil(reach), hit = [];
+    for (let y = Math.max(1, Math.floor(cy - r)); y <= Math.min(g.h - 2, cy + r); y++)
+      for (let x = Math.max(1, Math.floor(cx - r)); x <= Math.min(g.w - 2, cx + r); x++) {
+        const i = y * g.w + x, dist = Math.hypot(x - cx, y - cy);
+        if (dist >= from && dist <= reach && !g.wall[i] && g.keep[i]) hit.push([i, dist]);
+      }
+    if (!hit.length) continue;
+    const near = d3.min(hit, h => h[1]), cells = [];
+    for (const [i, dist] of hit) {
+      const t = (dist - near + 1) / (WAVES.shore + 1);
+      if (t < 1) cells.push([i, Math.sin(Math.PI * t)]);
+    }
+    return cells;
+  }
+  return [];
+}
+// Each session's own place in the wave cycle, 0 to 1, fixed by its id. The map hears of a turn only at its next poll,
+// about every 3 s, so timing waves from when the map saw the turn start would put sessions in step by accident; this
+// keeps any two sessions' waves apart, whenever their turns start.
+function wavePhase(id) {
+  let h = 2166136261;
+  for (const c of String(id)) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+function wavePulses(now, each, period) {
+  const busy = working();
+  for (const id of wavePulsed.keys()) if (!busy.some(d => d.id === id)) wavePulsed.delete(id);
+  if (!busy.length || !nodeSel) return;
+  nodeSel.each(function (d) {
+    if (d.activity?.state !== "working") return;
+    const it = Math.floor(now / period + wavePhase(d.id));
+    if (wavePulsed.get(d.id) === it) return;
+    wavePulsed.set(d.id, it);
+    each(d, busy.length);
+  });
+}
+function wavePush(g) {
+  for (let k = wavePulsing.length - 1; k >= 0; k--) {
+    const p = wavePulsing[k], a = p.a * Math.sin(2 * Math.PI * (p.step + 0.5) / WAVES.rise);
+    for (const [i, w] of p.cells) if (!g.wall[i]) g.cur[i] += a * w;
+    if (++p.step >= WAVES.rise) wavePulsing.splice(k, 1);
+  }
+}
+// One step of the damped wave equation: each cell is pulled towards its four neighbours. With bouncing, an island
+// is a free edge: next to one, a cell takes its own height for the island's, so a ripple reflects off the shore the
+// right way up. A fixed edge holds the island at 0 instead, which reflects it upside down. Returns the water's mean
+// energy.
+function waveStep(g, c2, damp) {
+  const { w, h, cur, prev, wall, keep } = g;
+  let e = 0;
+  for (let y = 1; y < h - 1; y++) {
+    let i = y * w + 1;
+    for (let x = 1; x < w - 1; x++, i++) {
+      if (wall[i]) { prev[i] = 0; continue; }
+      const c = cur[i];
+      const n = g.bounce && WAVES.edge === "free"
+        ? (wall[i - 1] ? c : cur[i - 1]) + (wall[i + 1] ? c : cur[i + 1]) + (wall[i - w] ? c : cur[i - w]) + (wall[i + w] ? c : cur[i + w])
+        : cur[i - 1] + cur[i + 1] + cur[i - w] + cur[i + w];
+      const v = (2 * c - prev[i] + c2 * (n - 4 * c)) * keep[i] * damp;
+      prev[i] = v; e += v * v;
+    }
+  }
+  g.cur = prev; g.prev = cur;
+  return e / g.water;
+}
+// The water's slope as light and shade, lit from the top left: the lit side of a ripple brightens towards
+// --color-surface, the far side darkens towards --color-text-dim. Flat water and islands stay clear.
+function waveShade(g) {
+  const { w, h, cur, wall } = g, px = g.img.data;
+  const [ir, ig, ib] = waveInk, [sr, sg, sb] = waveShine, k = tune.water.strength; // Strength scales the shading
+  const gain = 255 * WAVES.gain * k, shine = 255 * Math.min(1, WAVES.shine * k), ink = 255 * Math.min(1, WAVES.ink * k);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, o = i * 4;
+    if (wall[i] || x === 0 || y === 0 || x === w - 1 || y === h - 1) { px[o + 3] = 0; continue; }
+    const s = (cur[i - 1] - cur[i + 1] + cur[i - w] - cur[i + w]) * gain;
+    if (s >= 0) { px[o] = sr; px[o + 1] = sg; px[o + 2] = sb; px[o + 3] = Math.min(shine, s); }
+    else { px[o] = ir; px[o + 1] = ig; px[o + 2] = ib; px[o + 3] = Math.min(ink, -s); }
+  }
+  g.octx.putImageData(g.img, 0, 0);
+}
+// Draw the water or the rings under the map's current pan and zoom. Called by the zoom too, so they never lag the
+// islands by a frame.
+function drawWaves() {
+  const dpr = devicePixelRatio || 1, cw = Math.round(waveCanvas.clientWidth * dpr), ch = Math.round(waveCanvas.clientHeight * dpr);
+  if (waveCanvas.width !== cw || waveCanvas.height !== ch) { waveCanvas.width = cw; waveCanvas.height = ch; }
+  waveCtx.setTransform(1, 0, 0, 1, 0, 0);
+  waveCtx.clearRect(0, 0, cw, ch);
+  waveDrawn = false;
+  if (!waveFrame) return;
+  const t = d3.zoomTransform(svg.node()), mode = waveShown();
+  if (mode === "rings") return drawRings(t, dpr);
+  waveCtx.setTransform(dpr * t.k, 0, 0, dpr * t.k, dpr * t.x, dpr * t.y);
+  if (mode === "water" && wave) {
+    waveCtx.imageSmoothingEnabled = true; waveCtx.imageSmoothingQuality = "high";
+    waveCtx.drawImage(wave.off, wave.x0, wave.y0, wave.w * wave.cs, wave.h * wave.cs);
+    waveDrawn = true;
+  }
+}
+// Sources follow the sessions' activity: one starts when a session starts working, in step with its turn-running
+// ring (which restarted (t mod 1.8 s) ago), and stops sending when the turn ends. Its last rings carry on out, and it
+// goes once they have faded. How far its rings have gone is added up a frame at a time, so a change of speed on the
+// slider carries on from where they are rather than moving them.
+function ringSources(dt) {
+  const busy = new Set(working().map(d => d.id)), go = tune.rings.speed * dt;
+  for (const s of ringSrc) {
+    s.front += go;
+    if (!s.on) s.tail += go;
+    else if (!busy.has(s.d.id)) s.on = false;
+  }
+  nodeSel?.each(function (d) {
+    if (!busy.has(d.id) || ringSrc.some(s => s.d === d && s.on)) return;
+    ringSrc.push({ d, front: 0, tail: 0, on: true, phase: wavePhase(d.id) * 1024 });
+  });
+  for (let k = ringSrc.length - 1; k >= 0; k--) if (!ringSrc[k].on && ringSrc[k].tail >= tune.rings.fade) ringSrc.splice(k, 1);
+}
+// The rings' field, one cell every `px` css px across the canvas, summed over the sources around each cell, then
+// drawn sharp (see RINGS). Worked out on screen rather than on the map, so it costs the same at any zoom; zoomed
+// out so far that the rings would be under 3 cells apart, they fade rather than shimmer.
+function drawRings(t, dpr) {
+  const px = Math.max(RINGS.px, RINGS.cell * t.k), w = Math.ceil(waveCanvas.clientWidth / px), h = Math.ceil(waveCanvas.clientHeight / px);
+  if (!w || !h || !ringSrc.length) return;
+  if (ringField?.w !== w || ringField?.h !== h) {
+    const off = document.createElement("canvas");
+    off.width = w; off.height = h;
+    const octx = off.getContext("2d");
+    ringField = { w, h, H: new Float32Array(w * h), E: new Float32Array(w * h), off, octx, img: octx.createImageData(w, h) };
+  }
+  const { speed, every, fade } = tune.rings;
+  const { H, E, img } = ringField, px4 = img.data, lambda = speed * every, kw = 1024 / lambda;
+  const half = lambda / 2, k = t.k / px; // cells per map px
+  H.fill(0); E.fill(0); px4.fill(0);
+  for (const s of ringSrc) {
+    const r0 = (s.d.r + 4) * 1.7, front = s.front, tail = s.tail, far = Math.min(front, fade);
+    if (far <= tail) continue;
+    // The ring of cells it can reach, on screen.
+    const cx = (s.d.x * t.k + t.x) / px, cy = (s.d.y * t.k + t.y) / px, R = (r0 + far) * k, Rin = (r0 + tail) * k;
+    const x0 = Math.max(0, Math.floor(cx - R)), x1 = Math.min(w - 1, Math.ceil(cx + R));
+    const y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(h - 1, Math.ceil(cy + R));
+    const R2 = R * R, Rin2 = Rin * Rin;
+    for (let y = y0; y <= y1; y++) {
+      const dy = y + 0.5 - cy;
+      for (let x = x0, i = y * w + x0; x <= x1; x++, i++) {
+        const dx = x + 0.5 - cx, q = dx * dx + dy * dy;
+        if (q > R2 || q < Rin2) continue;
+        const u = Math.sqrt(q) / k - r0, f = 1 - u / fade;
+        // Soft ends, half a wavelength long, where the stream starts and where it stopped.
+        const ramp = Math.min(1, (front - u) / half, s.on ? 1 : (u - tail) / half);
+        if (f <= 0 || ramp <= 0) continue;
+        const env = f * Math.sqrt(f) * ramp;
+        H[i] += env * RING_COS[(kw * (front - u) + s.phase) & 1023]; E[i] += env;
+      }
+    }
+  }
+  const [r, g, b] = ringRgb, aa = Math.max(0, Math.min(1, (lambda * k - 3) / 3)), top = 255 * tune.rings.strength * aa;
+  let any = false;
+  for (let i = 0; i < H.length; i++) {
+    const v = H[i];
+    if (v <= 0) continue;
+    const a = top * v * Math.pow(v / E[i], RINGS.sharp);
+    if (a < 0.5) continue;
+    const o = i * 4;
+    px4[o] = r; px4[o + 1] = g; px4[o + 2] = b; px4[o + 3] = a > 255 ? 255 : a;
+    any = true;
+  }
+  if (!any) return;
+  ringField.octx.putImageData(img, 0, 0);
+  waveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  waveCtx.imageSmoothingEnabled = true; waveCtx.imageSmoothingQuality = "high";
+  waveCtx.drawImage(ringField.off, 0, 0, w * px, h * px);
+  waveDrawn = true;
+}
+function stopWaves() {
+  if (waveFrame) cancelAnimationFrame(waveFrame);
+  waveFrame = 0; wavePaused = false;
+  if (wave) { wave.cur.fill(0); wave.prev.fill(0); }
+  wavePulsed.clear(); wavePulsing.length = 0; ringSrc.length = 0;
+  if (waveDrawn) drawWaves();
+}
+// Hidden, the loop pauses with the water and rings as they are, and carries on from there when the tab comes back.
+function pauseWaves() {
+  if (!waveFrame) return;
+  cancelAnimationFrame(waveFrame);
+  waveFrame = 0; wavePaused = true;
+}
+// Start the loop if there's something to show: a session working, or water or rings left moving by a pause.
+function wakeWaves() {
+  if (waveFrame || waveShown() === "off" || document.hidden || !(working().length || wavePaused)) return;
+  wavePaused = false;
+  waveInks(); waveLast = 0; waveAcc = 0;
+  waveFrame = requestAnimationFrame(waveTick);
+}
+function waveTick(now) {
+  if (document.hidden) return pauseWaves();
+  const mode = waveShown();
+  if (mode === "off") return stopWaves();
+  // A long gap (a slow frame, the tab coming back) is not caught up.
+  const dt = waveLast ? Math.min(0.1, (now - waveLast) / 1000) : 1 / WAVES.hz;
+  waveLast = now;
+  waveFrame = requestAnimationFrame(waveTick);
+  if (mode === "rings") {
+    ringSources(dt);
+    if (!ringSrc.length) return stopWaves();
+    return drawWaves();
+  }
+  const g = waveGrid();
+  if (!g) return stopWaves();
+  // The islands move while the layout settles or a session is dragged: re-drawn as walls at most 6 times a second.
+  if (!g.masked || g.bounce !== waveBounce || (waveMaskDirty && now - waveMaskAt > 160)) { waveMask(g); waveMaskAt = now; }
+  // The sliders' speed and fade as this grid's c2 and damping: a ripple goes sqrt(c2) cells a step, and is down to a
+  // tenth after `fade` map px.
+  const tw = tune.water, c2 = Math.min(WAVES.c2max, (tw.speed / (g.cs * WAVES.hz)) ** 2);
+  const damp = Math.pow(0.1, Math.sqrt(c2) * g.cs / tw.fade);
+  // A fixed step, whatever the frame rate.
+  waveAcc += dt;
+  let e = -1;
+  for (let n = 0; waveAcc >= 1 / WAVES.hz && n < 4; n++) {
+    waveAcc -= 1 / WAVES.hz;
+    wavePulses(now, (d, busy) => wavePulsing.push({ cells: wavePulse(g, d), step: 0, a: WAVES.kick / Math.sqrt(busy) }), tw.every * 1000);
+    wavePush(g);
+    e = waveStep(g, c2, damp);
+  }
+  if (e < 0) return; // no step this frame (a screen faster than `hz`): nothing new to draw
+  waveShade(g);
+  if (e < WAVES.still && !working().length && !wavePulsing.length) return stopWaves();
+  drawWaves();
+}
+// The menu: Off, Water or Rings, and for Water whether the waves bounce. Under reduced motion it shows Off and
+// can't be changed.
+function showWaveOpt() {
+  const still = stillMotion.matches, mode = waveShown();
+  waveButtons.forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.waves === mode)); b.disabled = still; });
+  document.getElementById("waves-mode").title = still ? "Off while your system reduces motion"
+    : "What the water shows around sessions with a turn running";
+  bounceOpt.checked = waveBounce;
+  bounceOpt.closest("label").hidden = mode !== "water";
+  showTune();
+}
+// The sliders show the chosen look's values, and change them live.
+const tuneEl = document.getElementById("waves-tune");
+// Each readout: the number, then its unit (dimmed by CSS).
+const tuneFmt = { every: v => [v.toFixed(2), "s"], speed: v => [Math.round(v), "px/s"], fade: v => [Math.round(v), "px"], strength: v => [Math.round(v * 100), "%"] };
+// A slider's readout and its filled track (--p, how far along it is).
+function tuneShow(input, k, v) {
+  const [n, u] = tuneFmt[k](v);
+  tuneEl.querySelector(`output[for="${input.id}"]`).innerHTML = `${n}<i>${u}</i>`;
+  input.style.setProperty("--p", `${(v - input.min) / (input.max - input.min) * 100}%`);
+}
+function showTune() {
+  const mode = waveShown();
+  tuneEl.hidden = mode === "off" || !tuning;
+  if (tuneEl.hidden) return;
+  for (const [k, [lo, hi, step]] of Object.entries(TUNE[mode])) {
+    const input = document.getElementById(`tune-${k}`);
+    Object.assign(input, { min: lo, max: hi, step });
+    input.value = tune[mode][k];
+    tuneShow(input, k, tune[mode][k]);
+  }
+}
+// Saved to the settings file 300 ms after the last movement, per look and theme. A save that fails (the file
+// turned tuning off, the server is gone) keeps the value on screen and says so once in the console.
+const tuneTimers = {};
+let tuneFailed = false;
+function saveTune(m) {
+  const key = tuneKey(m), [look, theme] = key.split("-"), values = { ...tuneSets[key] };
+  clearTimeout(tuneTimers[key]);
+  tuneTimers[key] = setTimeout(() => {
+    fetch("api/settings/waves", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ look, theme, values }) })
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); })
+      .catch(e => { if (!tuneFailed) { tuneFailed = true; console.warn(`kaiusap-map: couldn't save the waves' tuning to the settings file (${e.message})`); } });
+  }, 300);
+}
+// The settings file's values, over the built-in ones. Without them (an older server, a fetch that fails) the map
+// keeps the built-in values and shows no sliders.
+fetch("api/settings").then(r => r.ok ? r.json() : null).then(s => {
+  const w = s?.waves;
+  if (!w) return;
+  for (const key of Object.keys(tuneSets)) {
+    const [look, theme] = key.split("-"), v = w[look]?.[theme] || {};
+    for (const [k, [lo, hi]] of Object.entries(TUNE[look])) if (Number.isFinite(v[k])) tuneSets[key][k] = Math.min(hi, Math.max(lo, v[k]));
+  }
+  tuning = w.tuning === true;
+  showTune();
+}).catch(() => {});
+tuneEl.querySelectorAll("input[type=range]").forEach(input => input.addEventListener("input", () => {
+  const mode = waveShown(), k = input.id.slice(5);
+  if (mode === "off") return;
+  tune[mode][k] = +input.value;
+  tuneShow(input, k, tune[mode][k]);
+  saveTune(mode);
+  if (!waveFrame) drawWaves();
+}));
+document.getElementById("tune-reset").addEventListener("click", () => {
+  const mode = waveShown();
+  if (mode === "off") return;
+  Object.assign(tune[mode], TUNED[tuneKey(mode)]);
+  saveTune(mode);
+  showTune();
+});
+waveButtons.forEach(b => b.addEventListener("click", () => {
+  if (b.dataset.waves === waveMode) return;
+  waveMode = b.dataset.waves;
+  try { localStorage.setItem("waves", waveMode); } catch (e) {}
+  stopWaves(); showWaveOpt(); wakeWaves();
+}));
+bounceOpt.addEventListener("change", e => {
+  waveBounce = e.target.checked;
+  try { localStorage.setItem("waves-bounce", waveBounce ? "1" : "0"); } catch (err) {}
+});
+stillMotion.addEventListener("change", () => { showWaveOpt(); stillMotion.matches ? stopWaves() : wakeWaves(); });
+document.addEventListener("visibilitychange", () => document.hidden ? pauseWaves() : wakeWaves());
+showWaveOpt();
 function updateNodes() {
   showPinControls();
   const lt = lighting();
@@ -503,6 +960,7 @@ function ticked() {
   });
   nodeSel.attr("transform", d => `translate(${d.x},${d.y})`);
   wakeOwed();
+  waveMaskDirty = true; wakeWaves(); // the islands have moved
 }
 // The hook's geometry (kaiusap-DS "Owes a reply", with the legs moved off the line): the sending leg runs
 // `side` px to one side of the line, from just outside the asker's ring to 10px past the owing node's ring; a turn
@@ -1707,6 +2165,14 @@ const themeButtons = document.querySelectorAll("#theme [data-theme-choice]");
 const showTheme = () => themeButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeChoice === window.kaiusapTheme.get())));
 themeButtons.forEach(b => b.addEventListener("click", () => { window.kaiusapTheme.set(b.dataset.themeChoice); showTheme(); }));
 showTheme();
+// Every segmented control: the arrow keys move to the next or previous choice and pick it, as in a radio group.
+document.addEventListener("keydown", e => {
+  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], b = e.target.closest?.(".seg button");
+  if (!d || !b) return;
+  const bs = [...b.parentElement.querySelectorAll("button:not(:disabled)")], n = bs[(bs.indexOf(b) + d + bs.length) % bs.length];
+  if (!n) return;
+  e.preventDefault(); n.focus(); n.click();
+});
 // Scrolling: Automatic, or one answer for both the wheel and the trackpad.
 const scrollButtons = document.querySelectorAll("#scrolling [data-scroll]");
 const showScroll = () => scrollButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scroll === scrolling)));
@@ -2288,8 +2754,8 @@ keyGrip.addEventListener("keydown", e => {
 try { if (!narrow() && localStorage.getItem("legend-open") === "1") setKey(true, { save: false }); } catch (e) {}
 render();
 overview();
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { updateNodes(); renderLegend(); select(selected); });
-new MutationObserver(() => { updateNodes(); renderLegend(); select(selected); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { updateNodes(); renderLegend(); select(selected); waveInks(); });
+new MutationObserver(() => { updateNodes(); renderLegend(); select(selected); waveInks(); showTune(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
 // ---------- connection ----------
 const connEl = document.getElementById("conn"), bannerEl = document.getElementById("banner");
@@ -2319,7 +2785,22 @@ function enterDemo() {
   lastUpdate = Date.now();
   layout = loadLayout(); restoreZoom();
   applyNodes(d.nodes, d.links);
+  // The example turns (demo.js): a session's activity is "working" for `on` seconds, then "idle" for `off`, repeating.
+  const t0 = performance.now();
+  const turnTick = () => {
+    const s = (performance.now() - t0) / 1000;
+    let moved = false;
+    for (const t of d.turns || []) {
+      const n = vNodes.find(v => v.id === t.id);
+      if (!n) continue;
+      const into = s - t.at, state = into >= 0 && into % (t.on + t.off) < t.on ? "working" : "idle";
+      if (n.activity?.state !== state) { n.activity = { state }; moved = true; }
+    }
+    if (moved) updateNodes();
+  };
+  turnTick(); clearInterval(demoTurns); demoTurns = setInterval(turnTick, 250);
 }
+let demoTurns = 0;
 
 let layoutLoaded = false;
 // The summary's title names the machine the server runs on, which matters when the map is opened

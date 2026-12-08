@@ -64,15 +64,8 @@ button.icon { padding: 6px 7px; }
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
 .menu[hidden] { display: none; }
 .menu .eyebrow { margin: 4px 0 0; }
-/* Theme switch: three equal icon segments across the menu. */
-#theme { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
-#theme button { justify-content: center; padding: 6px 0; }
-#theme button + button { border-left: 1px solid var(--color-border); }
 .menu .eyebrow:first-child { margin-top: 0; }
-/* Last active: five equal segments across the menu, like Theme. */
-#range { display: grid; grid-template-columns: repeat(5, 1fr); width: 100%; }
-#range button { justify-content: center; padding: 6px 0; }
-#range button + button { border-left: 1px solid var(--color-border); }
+#range { width: 100%; } /* Last active: five equal segments across the panel */
 /* Filter: a funnel in the canvas controls opens Last active above it; lit, with the range beside it, while one is
    set. A phone shows the funnel alone. */
 #btn-filter.on { color: var(--color-primary); background: var(--color-primary-light); }
@@ -86,7 +79,6 @@ button.icon { padding: 6px 7px; }
 /* One short line, so the panel keeps its size and its buttons stay put whatever is picked; the full sentence is the funnel's title. */
 .filter-pop { width: 240px; }
 .filter-count { margin: 2px 0 0; font-size: var(--text-xs); color: var(--color-text-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.menu .seg { justify-self: start; }
 @media not (any-pointer: fine) { .menu .fine { display: none; } } /* no wheel or trackpad: a touch screen alone, not an iPad with a trackpad */
 @media (pointer: coarse) and (max-width: 760px) { #filter-label { display: none !important; } }
 /* Right-click on a session: one item, at the pointer, over everything. */
@@ -101,13 +93,28 @@ button.icon { padding: 6px 7px; }
 .ctx-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ctx-text code, .ctx-text small { font: 400 0.7rem var(--font-mono); color: var(--color-text-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-text small { font-family: var(--font-body); white-space: normal; }
-label.check { display: flex; align-items: center; gap: 8px; font-size: 0.83rem; cursor: pointer; padding: 2px 0; }
-label.check input { accent-color: var(--color-primary); margin: 0; }
+/* Map controls (2026-12-08): one control height, 28px, and --target-min on a touch screen. */
+:root { --ctl-h: 28px; }
+@media (pointer: coarse) { :root { --ctl-h: var(--target-min); } }
+/* Checkbox (map controls, 2026-12-08): a drawn 16px box beside its label, flag blue with a drawn tick when on; the
+   whole 28px row is the target. */
+label.check { display: flex; align-items: center; gap: 10px; min-height: var(--ctl-h); font-size: 0.8125rem; color: var(--color-text); cursor: pointer; }
+label.check[hidden] { display: none; }
+label.check input { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 0;
+  border: 1.5px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-surface); cursor: pointer;
+  transition: background var(--dur-fast), border-color var(--dur-fast); }
+label.check input::before { content: ""; width: 10px; height: 10px; background: var(--color-text-on-primary); transform: scale(0);
+  clip-path: polygon(14% 44%, 0 59%, 40% 100%, 100% 21%, 86% 7%, 38% 69%); transition: transform var(--dur-fast); }
+label.check input:checked { background: var(--color-primary); border-color: var(--color-primary); }
+label.check input:checked::before { transform: scale(1); }
+label.check:hover input:not(:disabled) { border-color: var(--color-primary); }
+label.check input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 label.check:has(input:disabled) { color: var(--color-text-dim); cursor: default; opacity: 0.6; }
-label.check:focus-within { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 3px; }
 main { flex: 1; display: flex; min-height: 0; overflow: hidden; } /* the panel slides out past its edge */
 #stage { flex: 1; position: relative; min-width: 0; }
 svg#map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+/* Waves (map.js): the water behind the map, drawn on a canvas that follows its pan and zoom. */
+#waves { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 /* Zoom: a small bar at the canvas's bottom right; the level doubles as "reset to 100%". */
 .mapctl { position: absolute; right: 12px; bottom: 10px; display: flex; gap: 8px; }
 .zoombar { display: flex; background: var(--color-surface);
@@ -142,9 +149,56 @@ aside {
 main.collapsed aside { display: none; }
 main.collapsed #resizer { cursor: default; }
 main.collapsed #resizer::after { display: none; }
-.seg { display: inline-flex; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
-.seg button { border: 0; border-radius: 0; padding: 3px 8px; font-size: 0.72rem; color: var(--color-text-mid); }
-.seg button[aria-pressed="true"] { background: var(--color-primary); color: var(--color-text-on-primary); }
+/* Segmented control (map controls, 2026-12-08): one recessed track, equal segments, the chosen one raised. Used for
+   every choice of a few values: Scrolling, Theme, Waves, Last active, message order. */
+.seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: var(--ctl-h); padding: 2px;
+  background: var(--color-surface-sunken); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.seg button { justify-content: center; gap: 6px; min-height: 0; min-width: 0; height: 100%; padding: 0 6px; white-space: nowrap; border: 0; border-radius: var(--radius-sm);
+  background: transparent; font: 500 0.78rem/1 var(--font-body); color: var(--color-text-mid);
+  transition: color var(--dur-fast), background var(--dur-fast), box-shadow var(--dur-fast); }
+.seg button:hover:not(:disabled) { color: var(--color-text); border-color: transparent; }
+.seg button[aria-pressed="true"] { background: var(--color-surface); color: var(--color-text); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--color-border-strong), var(--shadow-sm); }
+.seg button:focus-visible { outline-offset: 1px; }
+.seg button:disabled { cursor: default; opacity: 0.6; }
+/* View options (map controls, 2026-12-08): sections under headings with hairlines between them; every control 28px
+   (44px on a touch screen) and spanning the menu, so the segmented controls line up. Waves comes last because it
+   grows. */
+.menu.vo { width: 288px; padding: 0; gap: 0; align-items: stretch; border-radius: var(--radius-card); }
+/* On a phone the 44px controls make it tall: it scrolls within the screen rather than running off it. */
+@media (pointer: coarse) { .menu.vo { width: min(320px, calc(100vw - 32px)); max-height: calc(100dvh - 180px); overflow-y: auto; overscroll-behavior: contain; } }
+.vo section { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 14px; }
+.vo section + section { border-top: 1px solid var(--color-border); }
+.vo section[hidden] { display: none; }
+.vo .eyebrow { margin: 0 0 4px; font-weight: 500; letter-spacing: 0.1em; color: var(--color-text-dim); }
+.vo .seg { display: grid; width: 100%; }
+.vo #opt-bounce { margin-top: 2px; }
+/* Tuning (shown with tuning = true in settings.toml): its own block, rows of label, slider and a fixed-width
+   readout (mono, tabular, unit dimmed), and a Reset button. */
+#waves-tune { margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--color-border); }
+#waves-tune[hidden] { display: none; }
+#waves-tune .tune-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 4px;
+  font: 500 0.68rem/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--color-text-dim); }
+#waves-tune .tune-head code { font: 400 0.68rem/1 var(--font-mono); text-transform: none; letter-spacing: 0; }
+#waves-tune .rng { display: grid; grid-template-columns: 74px minmax(0, 1fr) 7ch; align-items: center; gap: 10px; height: var(--ctl-h); }
+#waves-tune .rng label { font-size: 0.8125rem; color: var(--color-text-mid); white-space: nowrap; }
+#waves-tune output { font: 400 0.75rem/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--color-text); white-space: nowrap; }
+#waves-tune output i { font-style: normal; color: var(--color-text-dim); margin-left: 0.35ch; }
+#waves-tune input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 16px; margin: 0; background: transparent; cursor: pointer; --p: 50%; }
+#waves-tune input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--color-primary) var(--p), var(--color-border) var(--p)); }
+#waves-tune input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--color-border); }
+#waves-tune input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--color-primary); }
+#waves-tune input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+  background: var(--color-surface); border: 2px solid var(--color-primary); box-shadow: var(--shadow-sm); transition: transform var(--dur-fast); }
+#waves-tune input[type="range"]::-moz-range-thumb { box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; background: var(--color-surface); border: 2px solid var(--color-primary); }
+#waves-tune input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.15); }
+#waves-tune input[type="range"]:focus-visible { outline: none; }
+#waves-tune input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--color-primary-light), 0 0 0 4px var(--color-primary); }
+#waves-tune input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--color-primary-light), 0 0 0 4px var(--color-primary); }
+#waves-tune .tune-foot { display: flex; justify-content: flex-end; margin: 8px 0 0; }
+#tune-reset { height: var(--ctl-h); padding: 0 10px; border-color: var(--color-border-strong); background: var(--color-surface); font-size: 0.78rem; }
+#tune-reset:hover { color: var(--color-primary); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 aside h2 { font-family: var(--font-display); font-size: 1.15rem; margin: 0; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
 /* A session's title leads with its circle and mark, as on the map. */
@@ -497,24 +551,46 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
       <button id="btn-menu" class="icon" type="button" aria-expanded="false" aria-controls="menu" aria-label="View options" title="View options">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
       </button>
-      <div class="menu" id="menu" hidden>
-        <p class="eyebrow">Show</p>
-        <label class="check"><input type="checkbox" id="opt-unnamed" checked> Unnamed sessions</label>
-        <label class="check demo-only" hidden><input type="checkbox" id="opt-spawned" checked> Spawned agents</label>
-        <p class="eyebrow fine">Scrolling</p>
-        <div class="seg fine" id="scrolling" role="group" aria-label="Scrolling">
-          <button type="button" data-scroll="auto" title="A trackpad moves the map, a mouse wheel zooms">Automatic</button><button type="button" data-scroll="pan" title="Scrolling always moves the map">Moves</button><button type="button" data-scroll="zoom" title="Scrolling always zooms">Zooms</button>
-        </div>
-        <p class="eyebrow">Theme</p>
-        <div class="seg" id="theme" role="group" aria-label="Theme">
-          <button type="button" data-theme-choice="system" aria-label="System" title="System: follow the OS">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" stroke-linecap="round" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.2"/><path d="M5.5 13.75h5M8 11v2.75" stroke-linecap="round"/></svg>
-          </button><button type="button" data-theme-choice="light" aria-label="Light" title="Light">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" stroke-linejoin="round" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.9"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
-          </button><button type="button" data-theme-choice="dark" aria-label="Dark" title="Dark">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" stroke-linecap="round" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M13.2 10.1A5.6 5.6 0 0 1 5.9 2.8a5.6 5.6 0 1 0 7.3 7.3z"/></svg>
-          </button>
-        </div>
+      <div class="menu vo" id="menu" hidden>
+        <section>
+          <p class="eyebrow">Show</p>
+          <label class="check"><input type="checkbox" id="opt-unnamed" checked> Unnamed sessions</label>
+          <label class="check demo-only" hidden><input type="checkbox" id="opt-spawned" checked> Spawned agents</label>
+        </section>
+        <section class="fine">
+          <p class="eyebrow">Scrolling</p>
+          <div class="seg" id="scrolling" role="group" aria-label="Scrolling">
+            <button type="button" data-scroll="auto" title="A trackpad moves the map, a mouse wheel zooms">Automatic</button><button type="button" data-scroll="pan" title="Scrolling always moves the map">Moves</button><button type="button" data-scroll="zoom" title="Scrolling always zooms">Zooms</button>
+          </div>
+        </section>
+        <section>
+          <p class="eyebrow">Theme</p>
+          <div class="seg" id="theme" role="group" aria-label="Theme">
+            <button type="button" data-theme-choice="system" aria-label="System" title="System: follow the OS">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" stroke-linecap="round" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.2"/><path d="M5.5 13.75h5M8 11v2.75" stroke-linecap="round"/></svg>
+            </button><button type="button" data-theme-choice="light" aria-label="Light" title="Light">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" stroke-linejoin="round" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.9"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
+            </button><button type="button" data-theme-choice="dark" aria-label="Dark" title="Dark">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" stroke-linecap="round" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M13.2 10.1A5.6 5.6 0 0 1 5.9 2.8a5.6 5.6 0 1 0 7.3 7.3z"/></svg>
+            </button>
+          </div>
+        </section>
+        <section>
+          <p class="eyebrow">Waves</p>
+          <div class="seg" id="waves-mode" role="group" aria-label="Waves">
+            <button type="button" data-waves="off" title="Still water">Off</button><button type="button" data-waves="water" title="Ripples spread across the water from sessions with a turn running">Water</button><button type="button" data-waves="rings" title="Rings spread out to sea from sessions with a turn running">Rings</button>
+          </div>
+          <label class="check" hidden><input type="checkbox" id="opt-bounce"> Bounce off islands</label>
+          <div id="waves-tune" hidden>
+            <p class="tune-head"><span>Tuning</span><code>settings.toml</code></p>
+            <div class="rng"><label for="tune-every">How often</label><input type="range" id="tune-every"><output for="tune-every"></output></div>
+            <div class="rng"><label for="tune-speed">Speed</label><input type="range" id="tune-speed"><output for="tune-speed"></output></div>
+            <div class="rng"><label for="tune-fade">Fade</label><input type="range" id="tune-fade"><output for="tune-fade"></output></div>
+            <div class="rng"><label for="tune-strength">Strength</label><input type="range" id="tune-strength"><output for="tune-strength"></output></div>
+            <p class="tune-foot"><button type="button" id="tune-reset" title="Put this look's tuning back to its defaults, in this theme">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7a4.5 4.5 0 1 0 1.32-3.18"/><path d="M2.5 1.75v2.5H5"/></svg>Reset to defaults</button></p>
+          </div>
+        </section>
       </div>
     </div>
   </div>
@@ -522,6 +598,7 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
 <div id="banner" class="banner" role="alert" hidden></div>
 <main>
   <div id="stage">
+    <canvas id="waves" aria-hidden="true"></canvas>
     <svg id="map" aria-label="Map of sessions and their conversations"></svg>
     <div class="mapctl">
     <div class="zoombar" role="group" aria-label="Pins and layout">
