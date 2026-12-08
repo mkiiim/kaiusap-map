@@ -153,6 +153,32 @@ class SettingsFile(unittest.TestCase):
         self.assertEqual(s["waves"]["water"]["light"], km.WAVE_DEFAULTS["water"]["light"])
         self.assertEqual(err, "")
 
+    def test_created_when_missing(self):
+        with redirect_stderr(StringIO()):
+            made = km.create_settings()
+        self.assertEqual(made, self.file)
+        text = self.file.read_text()
+        self.assertTrue(text.startswith("# kaiusap-map settings."))
+        s, err = self.read()
+        self.assertFalse(s["waves"]["tuning"])
+        for look in ("water", "rings"):
+            for theme in ("light", "dark"):
+                self.assertEqual(s["waves"][look][theme], km.WAVE_DEFAULTS[look][theme])
+        self.assertEqual(err, "")
+        self.assertEqual([p.name for p in self.file.parent.iterdir()], ["settings.toml"])  # no temporary file left
+
+    def test_existing_file_left_alone(self):
+        self.write("[waves]\ntuning = true\n")
+        self.assertIsNone(km.create_settings())
+        self.assertEqual(self.file.read_text(), "[waves]\ntuning = true\n")
+
+    def test_unwritable_folder_only_warns(self):
+        Path(self.dir.name, "kaiusap-map").write_text("a file where the folder should be")
+        err = StringIO()
+        with redirect_stderr(err):
+            self.assertIsNone(km.create_settings())
+        self.assertIn("couldn't create", err.getvalue())
+
     def test_overrides(self):
         self.write("[waves]\ntuning = true\n\n[waves.rings.dark]\nspeed = 60\nstrength = 0.5\n")
         s, err = self.read()

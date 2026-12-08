@@ -622,24 +622,58 @@ def save_wave_settings(look, theme, values):
         table.update({k: on_step(v, WAVE_RANGES[look][k][2]) for k, v in values.items()})
         themes[theme] = table
         waves[look] = themes
-        path = settings_file()
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".settings-", suffix=".toml")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(SETTINGS_HEADER + toml_dumps(raw))
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, path)
-            except BaseException:
-                with contextlib.suppress(OSError):
-                    os.unlink(tmp)
-                raise
+            write_settings(SETTINGS_HEADER + toml_dumps(raw))
         except (OSError, TypeError) as e:
-            print(f"kaiusap-map: couldn't save the settings to {path}: {e}", file=sys.stderr, flush=True)
+            print(f"kaiusap-map: couldn't save the settings to {settings_file()}: {e}", file=sys.stderr, flush=True)
             return HTTPStatus.INTERNAL_SERVER_ERROR
         return HTTPStatus.OK
+
+
+def write_settings(text):
+    """Replace the file with text, atomically: a temporary file beside it, then a rename."""
+    path = settings_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".settings-", suffix=".toml")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+# The file the map writes when there's none yet: every setting, at the built-in values, so there's something to edit.
+SETTINGS_STARTER_HEADER = (
+    "# kaiusap-map settings. The map wrote this file with its built-in values; edit it, then reload the map.\n"
+    "# A value you delete, or one the map can't use, falls back to the built-in one.\n"
+    "#\n"
+    "# [waves] tuning = true shows the waves' tuning sliders under Waves in View options. Moving one rewrites this\n"
+    "# file, so comments added here don't survive that.\n"
+    "#\n"
+    "# Each [waves.<look>.<theme>] table tunes one look (water or rings) in one theme (light or dark):\n"
+    "#   every     seconds between waves\n"
+    "#   speed     map px a wave travels each second\n"
+    "#   fade      map px a wave travels before it's gone\n"
+    "#   strength  how strongly it's drawn\n\n")
+
+
+def create_settings():
+    """Write the starter file when there's no settings file yet. Returns its path when it wrote one, else None; a
+    file it can't write is a warning, never a reason not to start."""
+    if settings_file().exists():
+        return None
+    with _settings_lock:
+        try:
+            write_settings(SETTINGS_STARTER_HEADER + toml_dumps({"waves": {"tuning": False, **WAVE_DEFAULTS}}))
+        except OSError as e:
+            print(f"kaiusap-map: couldn't create {settings_file()}: {e}", file=sys.stderr, flush=True)
+            return None
+    return settings_file()
 
 
 def machine_name():
@@ -1064,6 +1098,11 @@ def main():
         names, why = tailnet()
         if why:
             sys.exit(f"kaiusap-map: --tailnet: {why}.")
+
+    if not args.demo:
+        made = create_settings()
+        if made:
+            print(f"kaiusap-map: created {made}, with the built-in settings", flush=True)
 
     hub = Hub(exe, max(1.0, args.interval), args.demo)
     handler = make_handler(hub, args.port, names)
