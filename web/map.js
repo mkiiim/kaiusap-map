@@ -2809,8 +2809,15 @@ function showHost(host) {
   const el = document.querySelector("#dock summary");
   el.innerHTML = `This machine${host ? `: <span class="host">${esc(host)}</span>` : ""}`;
 }
+// About, in View options: the server's version and the commit it runs ("modified" when its files differ from it).
+function showAbout(s) {
+  if (s.version) document.getElementById("about-version").textContent = s.version;
+  const b = s.build, el = document.getElementById("about-commit");
+  el.innerHTML = b ? `${esc(b.commit)}${b.modified ? " <i>modified</i>" : ""}` : "<i>unknown</i>";
+}
 function onState(s) {
   showHost(s.host);
+  showAbout(s);
   noFocus = s.focus_unavailable || null;
   if (s.demo) { if (es) es.close(); es = null; return enterDemo(); }
   if (!layoutLoaded) { layoutLoaded = true; layout = loadLayout(); restoreZoom(); }

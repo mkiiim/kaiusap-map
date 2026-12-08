@@ -153,6 +153,32 @@ class SettingsFile(unittest.TestCase):
         self.assertEqual(s["waves"]["water"]["light"], km.WAVE_DEFAULTS["water"]["light"])
         self.assertEqual(err, "")
 
+    def test_created_when_missing(self):
+        with redirect_stderr(StringIO()):
+            made = km.create_settings()
+        self.assertEqual(made, self.file)
+        text = self.file.read_text()
+        self.assertTrue(text.startswith("# kaiusap-map settings."))
+        s, err = self.read()
+        self.assertFalse(s["waves"]["tuning"])
+        for look in ("water", "rings"):
+            for theme in ("light", "dark"):
+                self.assertEqual(s["waves"][look][theme], km.WAVE_DEFAULTS[look][theme])
+        self.assertEqual(err, "")
+        self.assertEqual([p.name for p in self.file.parent.iterdir()], ["settings.toml"])  # no temporary file left
+
+    def test_existing_file_left_alone(self):
+        self.write("[waves]\ntuning = true\n")
+        self.assertIsNone(km.create_settings())
+        self.assertEqual(self.file.read_text(), "[waves]\ntuning = true\n")
+
+    def test_unwritable_folder_only_warns(self):
+        Path(self.dir.name, "kaiusap-map").write_text("a file where the folder should be")
+        err = StringIO()
+        with redirect_stderr(err):
+            self.assertIsNone(km.create_settings())
+        self.assertIn("couldn't create", err.getvalue())
+
     def test_overrides(self):
         self.write("[waves]\ntuning = true\n\n[waves.rings.dark]\nspeed = 60\nstrength = 0.5\n")
         s, err = self.read()
@@ -242,3 +268,34 @@ class SettingsFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuildCommit(unittest.TestCase):
+    """build_commit: the commit an installed copy was stamped with, or a clone's from git."""
+
+    def at(self, files):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        for name, text in files.items():
+            Path(d.name, name).write_text(text)
+        old = km.HERE
+        km.HERE = Path(d.name)
+        self.addCleanup(setattr, km, "HERE", old)
+        return km.build_commit()
+
+    def test_stamp(self):
+        self.assertEqual(self.at({"_commit.txt": "5acdf2d\n"}), {"commit": "5acdf2d", "modified": False})
+
+    def test_stamp_modified(self):
+        self.assertEqual(self.at({"_commit.txt": "5acdf2d modified\n"}), {"commit": "5acdf2d", "modified": True})
+
+    def test_bad_stamp(self):
+        self.assertIsNone(self.at({"_commit.txt": "<script>\n"}))
+
+    def test_no_stamp_no_git(self):
+        self.assertIsNone(self.at({}))
+
+    def test_this_clone(self):
+        b = km.build_commit()
+        if b is not None:  # run from a git checkout
+            self.assertRegex(b["commit"], r"^[0-9a-f]{7,40}$")

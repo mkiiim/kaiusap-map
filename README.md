@@ -80,7 +80,7 @@ kaiusap-map stop
 uv tool uninstall kaiusap-map
 ```
 
-This leaves `~/.local/state/kaiusap-map/`, which holds only the background server's pid and log and your saved layouts, for you to delete.
+This leaves `~/.local/state/kaiusap-map/`, which holds only the background server's pid and log and your saved layouts, and your settings file, `~/.config/kaiusap-map/settings.toml`, for you to delete.
 
 ## Run the map
 
@@ -177,7 +177,7 @@ Click a line, or a conversation in a session's panel, to see its messages groupe
 
 The panel and the Key open as sheets from the bottom of the screen, one at a time.
 
-The menu (☰) shows or hides sessions with no handle, sets what scrolling does (not on touch screens), switches between light, dark and system mode, and turns on **Waves**: ripples (Water) or rings (Rings) spreading across the sea from every session with a turn running. Waves are off unless you choose them, and always off when your system asks for reduced motion. The funnel beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set the funnel is lit and names it; search still finds the hidden sessions.
+The menu (☰) shows or hides sessions with no handle, sets what scrolling does (not on touch screens), switches between light, dark and system mode, and turns on **Waves**: ripples (Water) or rings (Rings) spreading across the sea from every session with a turn running. Waves are off unless you choose them, and always off when your system asks for reduced motion. Its About section shows the map's version and the commit it runs. The funnel beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set the funnel is lit and names it; search still finds the hidden sessions.
 
 ## Key
 
@@ -225,7 +225,7 @@ Colour is the harness. Logo is the model provider.
 
 ## Settings file
 
-The map reads its settings from `~/.config/kaiusap-map/settings.toml` (or `$XDG_CONFIG_HOME/kaiusap-map/settings.toml`), which you create when you want it. Today it holds only the tuning of the ocean waves visualizer (**Waves** in the menu).
+The map reads its settings from `~/.config/kaiusap-map/settings.toml` (or `$XDG_CONFIG_HOME/kaiusap-map/settings.toml`). If there's none when the map starts, it creates one with its built-in values, for you to edit. Today it holds only the tuning of the ocean waves visualizer (**Waves** in the menu).
 
 ```toml
 [waves]
@@ -240,7 +240,7 @@ strength = 0.36
 
 There are four tables, one for each look in each theme: `[waves.water.light]`, `[waves.water.dark]`, `[waves.rings.light]` and `[waves.rings.dark]`. Missing or improperly formed values are defaulted; server's log will note what's ignored. Changes are picked up on reload/refresh of the map.
 
-With `tuning = true`, moving a slider saves its value to this file straight away. The map rewrites the whole file when it does, so comments you added are lost. With `tuning = false`, or when there is no file, the sliders are hidden and values aren't written.
+With `tuning = true`, moving a slider saves its value to this file straight away. The map rewrites the whole file when it does, so comments you added are lost. With `tuning = false`, the sliders are hidden and values aren't written.
 
 ## What the map reads
 

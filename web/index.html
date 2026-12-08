@@ -196,6 +196,11 @@ main.collapsed #resizer::after { display: none; }
 #waves-tune input[type="range"]:focus-visible { outline: none; }
 #waves-tune input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--color-primary-light), 0 0 0 4px var(--color-primary); }
 #waves-tune input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--color-primary-light), 0 0 0 4px var(--color-primary); }
+/* About: which map this is. Rows like the sliders': a label, then the value in mono, selectable to copy. */
+.vo .about dl { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 10px; margin: 0; align-items: center; }
+.vo .about dt { font-size: var(--text-xs); color: var(--color-text-mid); line-height: var(--ctl-h); }
+.vo .about dd { margin: 0; font: 400 var(--text-2xs)/var(--ctl-h) var(--font-mono); color: var(--color-text); user-select: text; overflow-wrap: anywhere; }
+.vo .about dd i { font-style: normal; color: var(--color-text-dim); }
 #waves-tune .tune-foot { display: flex; justify-content: flex-end; margin: 8px 0 0; }
 #tune-reset { height: var(--ctl-h); padding: 0 10px; border-color: var(--color-border-strong); background: var(--color-surface); font-size: 0.78rem; }
 #tune-reset:hover { color: var(--color-primary); }
@@ -590,6 +595,13 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
             <p class="tune-foot"><button type="button" id="tune-reset" title="Put this look's tuning back to its defaults, in this theme">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7a4.5 4.5 0 1 0 1.32-3.18"/><path d="M2.5 1.75v2.5H5"/></svg>Reset to defaults</button></p>
           </div>
+        </section>
+        <section class="about">
+          <p class="eyebrow">About</p>
+          <dl>
+            <dt>Version</dt><dd id="about-version">–</dd>
+            <dt>Commit</dt><dd id="about-commit">–</dd>
+          </dl>
         </section>
       </div>
     </div>

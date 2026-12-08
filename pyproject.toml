@@ -29,5 +29,8 @@ bypass-selection = true
 "server/focus.py" = "kaiusap_map/focus.py"
 "web" = "kaiusap_map/web"
 
+# Stamps the wheel with the commit it was built from (hatch_build.py).
+[tool.hatch.build.targets.wheel.hooks.custom]
+
 [tool.hatch.build.targets.sdist]
-include = ["server/", "web/", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]
+include = ["server/", "web/", "README.md", "LICENSE", "NOTICE", "pyproject.toml", "hatch_build.py"]
