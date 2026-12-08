@@ -173,6 +173,9 @@ main.collapsed #resizer::after { display: none; }
 .vo .eyebrow { margin: 0 0 4px; font-size: var(--text-2xs); font-weight: 500; letter-spacing: 0.1em; color: var(--color-text-dim); }
 .vo .seg { display: grid; width: 100%; }
 .vo #opt-bounce { margin-top: 2px; }
+/* Why Waves is disabled, said where it can be seen rather than only in a tooltip. */
+.vo .still-note { margin: 2px 0 0; font-size: var(--text-xs); color: var(--color-text-mid); }
+.vo .still-note[hidden] { display: none; }
 /* Tuning (shown with tuning = true in settings.toml): its own block, rows of label, slider and a fixed-width
    readout (mono, tabular, unit dimmed), and a Reset button. */
 #waves-tune { margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--color-border); }
@@ -582,16 +585,17 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
         </section>
         <section>
           <p class="eyebrow">Waves</p>
-          <div class="seg" id="waves-mode" role="group" aria-label="Waves">
-            <button type="button" data-waves="off" title="Still water">Off</button><button type="button" data-waves="water" title="Ripples spread across the water from sessions with a turn running">Water</button><button type="button" data-waves="rings" title="Rings spread out to sea from sessions with a turn running">Rings</button>
+          <div class="seg" id="waves-mode" role="group" aria-label="Waves" aria-describedby="waves-still">
+            <button type="button" data-waves="off" title="No waves">Off</button><button type="button" data-waves="water" title="Ripples from sessions with a turn running">Water</button><button type="button" data-waves="rings" title="Rings from sessions with a turn running">Rings</button>
           </div>
-          <label class="check" hidden><input type="checkbox" id="opt-bounce"> Bounce off islands</label>
+          <p class="still-note" id="waves-still" hidden>Waves are off while your system reduces motion.</p>
+          <label class="check" hidden title="Waves reflect off the islands instead of passing under them"><input type="checkbox" id="opt-bounce"> Bounce off islands</label>
           <div id="waves-tune" hidden>
             <p class="tune-head"><span>Tuning</span><code>settings.toml</code></p>
-            <div class="rng"><label for="tune-every">How often</label><input type="range" id="tune-every"><output for="tune-every"></output></div>
-            <div class="rng"><label for="tune-speed">Speed</label><input type="range" id="tune-speed"><output for="tune-speed"></output></div>
-            <div class="rng"><label for="tune-fade">Fade</label><input type="range" id="tune-fade"><output for="tune-fade"></output></div>
-            <div class="rng"><label for="tune-strength">Strength</label><input type="range" id="tune-strength"><output for="tune-strength"></output></div>
+            <div class="rng" title="Seconds between waves"><label for="tune-every">How often</label><input type="range" id="tune-every"><output for="tune-every"></output></div>
+            <div class="rng" title="How far a wave travels each second, in map px"><label for="tune-speed">Speed</label><input type="range" id="tune-speed"><output for="tune-speed"></output></div>
+            <div class="rng" title="How far a wave travels before it's gone, in map px"><label for="tune-fade">Fade</label><input type="range" id="tune-fade"><output for="tune-fade"></output></div>
+            <div class="rng" title="How strongly waves are drawn"><label for="tune-strength">Strength</label><input type="range" id="tune-strength"><output for="tune-strength"></output></div>
             <p class="tune-foot"><button type="button" id="tune-reset" title="Put this look's tuning back to its defaults, in this theme">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7a4.5 4.5 0 1 0 1.32-3.18"/><path d="M2.5 1.75v2.5H5"/></svg>Reset to defaults</button></p>
           </div>

@@ -814,9 +814,13 @@ function waveTick(now) {
 // can't be changed.
 function showWaveOpt() {
   const still = stillMotion.matches, mode = waveShown();
-  waveButtons.forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.waves === mode)); b.disabled = still; });
-  document.getElementById("waves-mode").title = still ? "Off while your system reduces motion"
-    : "What the water shows around sessions with a turn running";
+  // Disabled, each button says why: a button's own tooltip is the one that shows, so the group's can't carry it.
+  waveButtons.forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.waves === mode)); b.disabled = still;
+    b.dataset.tip ??= b.title;
+    b.title = still ? "Waves are off while your system reduces motion" : b.dataset.tip;
+  });
+  document.getElementById("waves-still").hidden = !still;
   bounceOpt.checked = waveBounce;
   bounceOpt.closest("label").hidden = mode !== "water";
   showTune();
