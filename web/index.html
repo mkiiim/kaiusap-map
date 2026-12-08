@@ -98,10 +98,10 @@ button.icon { padding: 6px 7px; }
 @media (pointer: coarse) { :root { --ctl-h: var(--target-min); } }
 /* Checkbox (map controls, 2026-12-08): a drawn 16px box beside its label, flag blue with a drawn tick when on; the
    whole 28px row is the target. */
-label.check { display: flex; align-items: center; gap: 10px; min-height: var(--ctl-h); font-size: 0.8125rem; color: var(--color-text); cursor: pointer; }
+label.check { display: flex; align-items: center; gap: 10px; min-height: var(--ctl-h); font-size: var(--text-xs); color: var(--color-text); cursor: pointer; }
 label.check[hidden] { display: none; }
 label.check input { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 0;
-  border: 1.5px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-surface); cursor: pointer;
+  border: 1.5px solid var(--color-text-dim); border-radius: var(--radius-sm); background: var(--color-surface); cursor: pointer; /* --color-text-dim: 3:1 or more on the surface, light and dark (WCAG 1.4.11) */
   transition: background var(--dur-fast), border-color var(--dur-fast); }
 label.check input::before { content: ""; width: 10px; height: 10px; background: var(--color-text-on-primary); transform: scale(0);
   clip-path: polygon(14% 44%, 0 59%, 40% 100%, 100% 21%, 86% 7%, 38% 69%); transition: transform var(--dur-fast); }
@@ -158,7 +158,7 @@ main.collapsed #resizer::after { display: none; }
   transition: color var(--dur-fast), background var(--dur-fast), box-shadow var(--dur-fast); }
 .seg button:hover:not(:disabled) { color: var(--color-text); border-color: transparent; }
 .seg button[aria-pressed="true"] { background: var(--color-surface); color: var(--color-text); font-weight: 600;
-  box-shadow: 0 0 0 1px var(--color-border-strong), var(--shadow-sm); }
+  box-shadow: 0 0 0 1px var(--color-text-dim), var(--shadow-sm); } /* a ring 3:1 or more against the track, so the choice doesn't rest on weight alone */
 .seg button:focus-visible { outline-offset: 1px; }
 .seg button:disabled { cursor: default; opacity: 0.6; }
 /* View options (map controls, 2026-12-08): sections under headings with hairlines between them; every control 28px
@@ -170,7 +170,7 @@ main.collapsed #resizer::after { display: none; }
 .vo section { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 14px; }
 .vo section + section { border-top: 1px solid var(--color-border); }
 .vo section[hidden] { display: none; }
-.vo .eyebrow { margin: 0 0 4px; font-weight: 500; letter-spacing: 0.1em; color: var(--color-text-dim); }
+.vo .eyebrow { margin: 0 0 4px; font-size: var(--text-2xs); font-weight: 500; letter-spacing: 0.1em; color: var(--color-text-dim); }
 .vo .seg { display: grid; width: 100%; }
 .vo #opt-bounce { margin-top: 2px; }
 /* Tuning (shown with tuning = true in settings.toml): its own block, rows of label, slider and a fixed-width
@@ -178,11 +178,11 @@ main.collapsed #resizer::after { display: none; }
 #waves-tune { margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--color-border); }
 #waves-tune[hidden] { display: none; }
 #waves-tune .tune-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 4px;
-  font: 500 0.68rem/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--color-text-dim); }
-#waves-tune .tune-head code { font: 400 0.68rem/1 var(--font-mono); text-transform: none; letter-spacing: 0; }
+  font: 500 var(--text-2xs)/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--color-text-dim); }
+#waves-tune .tune-head code { font: 400 var(--text-2xs)/1 var(--font-mono); text-transform: none; letter-spacing: 0; }
 #waves-tune .rng { display: grid; grid-template-columns: 74px minmax(0, 1fr) 7ch; align-items: center; gap: 10px; height: var(--ctl-h); }
-#waves-tune .rng label { font-size: 0.8125rem; color: var(--color-text-mid); white-space: nowrap; }
-#waves-tune output { font: 400 0.75rem/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--color-text); white-space: nowrap; }
+#waves-tune .rng label { font-size: var(--text-xs); color: var(--color-text-mid); white-space: nowrap; }
+#waves-tune output { font: 400 var(--text-2xs)/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--color-text); white-space: nowrap; }
 #waves-tune output i { font-style: normal; color: var(--color-text-dim); margin-left: 0.35ch; }
 #waves-tune input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 16px; margin: 0; background: transparent; cursor: pointer; --p: 50%; }
 #waves-tune input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
