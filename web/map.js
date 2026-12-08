@@ -1943,7 +1943,7 @@ function getBack(d) {
   const fwd = bringForward(d);
   return { note: d.note || (d.demo ? "Example data has no real sessions."
     : fwd && (fwd.kind === "app" || d.where === "not_in_tmux") ? fwd.note
-    : d.where === "unknown" ? "kaiusap can't tell whether this thread is open somewhere, so it gives no command: resuming it could open a second copy."
+    : d.where === "unknown" ? "kaiusap can't tell whether this thread is open somewhere, so it gives no command: resuming it could open the same session in a second process."
     : d.where === "background" ? "Running in the background: claude agents lists it, and claude attach <job> opens it in a terminal."
     : "kaiusap gives no command to reopen this session.") };
 }
