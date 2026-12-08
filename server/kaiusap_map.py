@@ -57,6 +57,28 @@ except ImportError:
 HERE = Path(__file__).resolve().parent
 INSTALLED = (HERE / "web").is_dir()
 WEB_DIR = HERE / "web" if INSTALLED else HERE.parent / "web"
+
+
+def build_commit():
+    """The commit this copy of the map is: {"commit": short hash, "modified": bool}, or None when unknown. An
+    installed copy carries it in _commit.txt, written when it was built (hatch_build.py); a clone asks git."""
+    stamp = HERE / "_commit.txt"
+    if stamp.is_file():
+        h, _, mod = stamp.read_text(encoding="utf-8").strip().partition(" ")
+        return {"commit": h, "modified": mod == "modified"} if re.fullmatch(r"[0-9a-f]{7,40}", h) else None
+    if not (HERE.parent / ".git").exists():
+        return None
+    try:
+        run = lambda *a: subprocess.run(["git", "-C", str(HERE.parent), *a], capture_output=True, text=True, timeout=5)
+        h = run("rev-parse", "--short=7", "HEAD").stdout.strip()
+        if not re.fullmatch(r"[0-9a-f]{7,40}", h):
+            return None
+        return {"commit": h, "modified": bool(run("status", "--porcelain", "--untracked-files=no").stdout.strip())}
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+BUILD = build_commit()  # once, at start: a release restarts the server
 # Files under web/ are served by extension; anything else is 404.
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -248,6 +270,7 @@ class Hub:
     def _encode(self):
         return json.dumps({
             "schema": 1, "demo": self.demo, "updated": self.updated, "host": HOST,
+            "version": __version__, "build": BUILD,
             "error": self.error, "warnings": self.warnings, "nodes": self.nodes,
             "focus_unavailable": focus.unavailable_reason(),
             "messages": sorted(self.messages.values(), key=lambda m: (m["at"], m["id"])),

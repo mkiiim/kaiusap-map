@@ -268,3 +268,34 @@ class SettingsFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuildCommit(unittest.TestCase):
+    """build_commit: the commit an installed copy was stamped with, or a clone's from git."""
+
+    def at(self, files):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        for name, text in files.items():
+            Path(d.name, name).write_text(text)
+        old = km.HERE
+        km.HERE = Path(d.name)
+        self.addCleanup(setattr, km, "HERE", old)
+        return km.build_commit()
+
+    def test_stamp(self):
+        self.assertEqual(self.at({"_commit.txt": "5acdf2d\n"}), {"commit": "5acdf2d", "modified": False})
+
+    def test_stamp_modified(self):
+        self.assertEqual(self.at({"_commit.txt": "5acdf2d modified\n"}), {"commit": "5acdf2d", "modified": True})
+
+    def test_bad_stamp(self):
+        self.assertIsNone(self.at({"_commit.txt": "<script>\n"}))
+
+    def test_no_stamp_no_git(self):
+        self.assertIsNone(self.at({}))
+
+    def test_this_clone(self):
+        b = km.build_commit()
+        if b is not None:  # run from a git checkout
+            self.assertRegex(b["commit"], r"^[0-9a-f]{7,40}$")
