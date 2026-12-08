@@ -30,8 +30,8 @@ The map only reads from kAIusap. It never reads the harnesses or sessions direct
 
 |  | macOS | Linux, including WSL | Windows |
 | --- | --- | --- | --- |
-| The map, in a browser | ✓ | untested | untested |
-| Sessions of every harness kAIusap supports | ✓ | untested | untested |
+| The map, in a browser | ✓ | untested | ✓ |
+| Sessions of every harness kAIusap supports for the platform | ✓ | untested | ✓ |
 | **Show in terminal** (Ghostty, Terminal.app) | ✓ | not yet supported | not yet supported |
 | **Show in Claude** (the Claude desktop app) | ✓ | no desktop app | not yet supported |
 | Opening the map from your other devices | ✓ | untested | untested |
