@@ -1,0 +1,58 @@
+/* ============================================================
+   kAIusap — Glow and rings  (add-on, Mark 2026-12-07)
+   For the site's hero and the rings motif only. Builds on the
+   flag colours in colors.css; changes none of them.
+   Glow lives in dark. In light the same tokens fall back to a
+   flat ring and no glow, so markup needs no theme branches.
+   Rules: never glow body text; at most one glowing element per
+   view besides the rings; gold stays "needs you", never text.
+   ============================================================ */
+:root {
+  /* ---- Ring colours: one per ball in the icon ---- */
+  --ring-sun:   #e0b800;   /* sun ball, the big one (gold, darker on paper) */
+  --ring-blue:  var(--color-primary);
+  --ring-red:   var(--color-danger);
+
+  /* ---- Glow: none on paper ---- */
+  --glow-sun:   none;
+  --glow-blue:  none;
+  --glow-red:   none;
+  --glow-sun-filter:  none;   /* for SVG: filter: var(--glow-*-filter) */
+  --glow-blue-filter: none;
+  --glow-red-filter:  none;
+
+  /* ---- Rings motif: concentric rings around a ball, a ping when a message arrives ---- */
+  --ring-stroke:      1.5px;
+  --ring-gap:         16px;               /* between rings, at 1x */
+  --ring-dash:        7 1.75;             /* the icon's dashed ring, 4:1 */
+  --ring-opacity-1:   0.9;                /* innermost to outermost */
+  --ring-opacity-2:   0.55;
+  --ring-opacity-3:   0.3;
+  --ring-opacity-4:   0.15;
+  --ring-ping-duration: 1.6s;
+  --ring-ping-scale:    2.2;              /* a ping grows from the ball to 2.2x and fades out */
+  --ring-ping-ease:     var(--ease-out);
+
+  /* ---- Scanlines: a faint texture behind the hero only ---- */
+  --scanline: repeating-linear-gradient(0deg, transparent 0 3px, rgba(23,25,28,0.025) 3px 4px);
+}
+
+.dark, [data-theme="dark"] {
+  --ring-sun:   #fcd116;
+  --ring-blue:  var(--color-primary);    /* #7aa2f7 */
+  --ring-red:   var(--color-danger);     /* #f0596a */
+
+  /* A tight core and a wide halo, both in the ring's own colour */
+  --glow-sun:   0 0 8px rgba(252,209,22,0.45), 0 0 28px rgba(252,209,22,0.16);
+  --glow-blue:  0 0 8px rgba(122,162,247,0.45), 0 0 28px rgba(122,162,247,0.16);
+  --glow-red:   0 0 8px rgba(240,89,106,0.45), 0 0 28px rgba(240,89,106,0.16);
+  --glow-sun-filter:  drop-shadow(0 0 6px rgba(252,209,22,0.5));
+  --glow-blue-filter: drop-shadow(0 0 6px rgba(122,162,247,0.5));
+  --glow-red-filter:  drop-shadow(0 0 6px rgba(240,89,106,0.5));
+
+  --scanline: repeating-linear-gradient(0deg, transparent 0 3px, rgba(232,230,225,0.03) 3px 4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --ring-ping-duration: 0s; }   /* no ping; the static rings stay */
+}
