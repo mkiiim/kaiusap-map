@@ -814,9 +814,13 @@ function waveTick(now) {
 // can't be changed.
 function showWaveOpt() {
   const still = stillMotion.matches, mode = waveShown();
-  waveButtons.forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.waves === mode)); b.disabled = still; });
-  document.getElementById("waves-mode").title = still ? "Off while your system reduces motion"
-    : "What the water shows around sessions with a turn running";
+  // Disabled, each button says why: a button's own tooltip is the one that shows, so the group's can't carry it.
+  waveButtons.forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.waves === mode)); b.disabled = still;
+    b.dataset.tip ??= b.title;
+    b.title = still ? "Waves are off while your system reduces motion" : b.dataset.tip;
+  });
+  document.getElementById("waves-still").hidden = !still;
   bounceOpt.checked = waveBounce;
   bounceOpt.closest("label").hidden = mode !== "water";
   showTune();
@@ -1939,7 +1943,7 @@ function getBack(d) {
   const fwd = bringForward(d);
   return { note: d.note || (d.demo ? "Example data has no real sessions."
     : fwd && (fwd.kind === "app" || d.where === "not_in_tmux") ? fwd.note
-    : d.where === "unknown" ? "kaiusap can't tell whether this thread is open somewhere, so it gives no command: resuming it could open a second copy."
+    : d.where === "unknown" ? "kaiusap can't tell whether this thread is open somewhere, so it gives no command: resuming it could open the same session in a second process."
     : d.where === "background" ? "Running in the background: claude agents lists it, and claude attach <job> opens it in a terminal."
     : "kaiusap gives no command to reopen this session.") };
 }
