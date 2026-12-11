@@ -42,7 +42,7 @@ The map only reads from kAIusap. It never reads the harnesses or sessions direct
 
 |  | macOS | Linux, including WSL | Windows |
 | --- | --- | --- | --- |
-| [kAIusap](https://github.com/mkiiim/kaiusap) 0.2.0 or later | ✓ | ✓ | ✓ |
+| [kAIusap](https://github.com/mkiiim/kaiusap) 0.5.2 or later | ✓ | ✓ | ✓ |
 | Python 3.12 or later | ✓ | ✓ | ✓ |
 | `uv` | ✓ | ✓ | ✓ |
 | Tailscale, to open the map from your other devices | optional | optional | optional |
