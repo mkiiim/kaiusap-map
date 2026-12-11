@@ -262,8 +262,6 @@ python3 server/kaiusap_map.py start --open
 
 The server is `server/kaiusap_map.py`, and the page is in `web/`. d3 and the IBM Plex fonts are included, so the map works without an internet connection.
 
-The map animation at the top is the real page playing scripted data, joined above kAIusap's own terminal animation so the two stay in step. Rebuild it after a change to the map with `node --experimental-websocket scripts/map-flow/render.mjs`, which needs Node 20 or later, Google Chrome, ImageMagick, and a kAIusap clone beside this one (or `TERMINAL_GIF` set to its `docs/assets/flow.gif`).
-
 ## License
 
 Apache-2.0. Copyright 2026 Mark Emila. See `LICENSE` and `NOTICE`, which also covers the included d3 (ISC) and IBM Plex (SIL OFL 1.1).
