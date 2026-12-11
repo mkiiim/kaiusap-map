@@ -2226,8 +2226,9 @@ document.addEventListener("keydown", e => {
 });
 
 // ---------- search ----------
-// Fuzzy find over sessions (handle, session name, session id) and repositories (label, directory). Picking a session
-// selects it and centres it; picking a repository fits its group in view and outlines its hull briefly.
+// Fuzzy find over sessions (handle, session name, session id) and repositories (label, directory), and a plain
+// text find over messages (subject and preview). Picking a session selects it and centres it; picking a
+// repository fits its group in view and outlines its hull briefly; picking a message opens its conversation.
 // Score: exact > prefix > word start > substring > in-order letters (fewer gaps and earlier starts score higher).
 function fuzzy(q, text) {
   const t = String(text || "").toLowerCase();
@@ -2269,13 +2270,29 @@ function searchCandidates() {
     groups.get(n.project).members.push(n);
   }
   for (const g of groups.values()) { g.sub = `${g.members.length} session${g.members.length === 1 ? "" : "s"} · ${g.sub}`; out.push(g); }
+  // Every message on a line, by its subject and the start of its text (the preview, all the map has).
+  for (const l of links) if (!l.lineage) for (const m of l.messages || [])
+    out.push({ kind: "message", l, m, name: m.subject || "(no subject)", text: m.preview || "", sub: `${m.from} → ${m.to} · ${ago(m.ago)}` });
   return out;
+}
+// A message matches only on a run of the typed text, in its subject or its preview: loose in-order letters
+// would match almost any sentence. A subject match ranks above a preview match; both below a session or
+// repository that matches its name from the start or at a word, so a handle still lands on its session.
+const MSG_MIN = 3;
+function messageMatch(q, c) {
+  if (q.length < MSG_MIN) return null;
+  const s = c.name.toLowerCase().indexOf(q);
+  if (s >= 0) return { score: 650 - s / 10 - c.m.ago / 1e5, hits: [[s, s + q.length]] };
+  const p = c.text.toLowerCase().indexOf(q);
+  if (p >= 0) return { score: 600 - p / 100 - c.m.ago / 1e5, hits: null, textAt: p, textLen: q.length };
+  return null;
 }
 function searchRank(qRaw) {
   const q = qRaw.trim().toLowerCase();
   if (!q) return [];
   const res = [];
   for (const c of searchCandidates()) {
+    if (c.kind === "message") { const mm = messageMatch(q, c); if (mm) res.push({ ...c, ...mm }); continue; }
     const m = fuzzy(q, c.name);
     let best = m ? { score: m.score + 20, hits: m.hits } : null;
     for (const a of c.alt) { const m2 = fuzzy(q, a); if (m2 && (!best || m2.score > best.score)) best = { score: m2.score, hits: null }; }
@@ -2284,15 +2301,26 @@ function searchRank(qRaw) {
     if (at >= 0 && (!best || 750 - at > best.score)) best = { score: 750 - at, hits: null, idAt: at, idLen: q.length };
     if (best) res.push({ ...c, score: best.score + (c.kind === "repo" ? 5 : 0), hits: best.hits, idAt: best.idAt, idLen: best.idLen });
   }
-  return res.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 8);
+  // Eight results, at most five of them messages, so a busy subject can't push every session and repository out.
+  let msgs = 0;
+  return res.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+    .filter(r => r.kind !== "message" || ++msgs <= 5).slice(0, 8);
 }
 // When the id is what matched, the second line leads with it: its first 8 characters, or from the match on
 // when that starts later, with the matched run marked.
 function subLine(r) {
+  if (r.textAt != null) return esc(r.sub) + " · " + snippet(r.text, r.textAt, r.textLen);
   if (r.idAt == null) return esc(r.sub);
   const id = r.sid, a = r.idAt < 8 ? 0 : r.idAt, b = Math.min(id.length, Math.max(a + 8, r.idAt + r.idLen));
   const frag = (a ? "…" : "") + marked(id.slice(a, b), [[r.idAt - a, r.idAt - a + r.idLen]]) + (b < id.length ? "…" : "");
   return `id ${frag}` + (r.sub ? ` · ${esc(r.sub)}` : "");
+}
+// A preview match: a few words either side of it, the match marked, on one line.
+function snippet(text, at, len) {
+  const a = Math.max(0, at - 24), b = Math.min(text.length, at + len + 40);
+  const s = text.slice(a, b).replace(/\s+/g, " ");
+  const i = text.slice(a, at).replace(/\s+/g, " ").length;
+  return (a ? "…" : "") + marked(s, [[i, i + len]]) + (b < text.length ? "…" : "");
 }
 const qEl = document.getElementById("q"), qList = document.getElementById("q-results");
 let qRes = [], qIdx = 0;
@@ -2304,7 +2332,7 @@ function showResults() {
   qEl.setAttribute("aria-expanded", String(open));
   if (!open) { qEl.removeAttribute("aria-activedescendant"); return; }
   qList.innerHTML = qRes.length ? qRes.map((r, i) => `<li role="option" id="q-${i}" aria-selected="${i === qIdx}">
-      <span class="name">${marked(r.name, r.hits)}</span><span class="kind">${r.kind === "repo" ? "repo" : "session"}</span><span class="sub">${subLine(r)}</span></li>`).join("")
+      <span class="name">${marked(r.name, r.hits)}</span><span class="kind">${r.kind}</span><span class="sub">${subLine(r)}</span></li>`).join("")
     : `<li class="none" role="option" aria-disabled="true">No match</li>`;
   markActive();
 }
@@ -2332,6 +2360,7 @@ function pick(r, add = false) {
   if (!r) return;
   closeResults();
   qEl.blur();
+  if (r.kind === "message") return pickMessage(r);
   if (r.kind === "session" && !vNodes.includes(r.n)) setRange("all");
   const ns = r.kind === "session" ? [r.n] : r.members.filter(n => vNodes.includes(n));
   if (add) setPicked(new Set([...basePick(), ...ns]));
@@ -2340,6 +2369,14 @@ function pick(r, add = false) {
   // Frame everything now selected (an added pick brings the earlier ones along).
   const all = picked.size ? [...picked].filter(n => vNodes.includes(n)) : ns;
   focusBox(d3.min(all, n => n.x - n.r) - 10, d3.min(all, n => n.y - n.r) - 10, d3.max(all, n => n.x + n.r) + 10, d3.max(all, n => n.y + n.r) + 28);
+}
+// A message pick selects its line, which opens the conversation in the side panel, and frames both ends.
+function pickMessage(r) {
+  if (!vLinks.includes(r.l)) setRange("all");
+  if (picked.size) setPicked(new Set(), false);
+  select({ type: "link", d: r.l });
+  const ends = [r.l.source, r.l.target].filter(n => typeof n === "object" && n.x != null);
+  if (ends.length) focusBox(d3.min(ends, n => n.x - n.r) - 10, d3.min(ends, n => n.y - n.r) - 10, d3.max(ends, n => n.x + n.r) + 10, d3.max(ends, n => n.y + n.r) + 28);
 }
 qEl.addEventListener("input", showResults);
 qEl.addEventListener("focus", () => { if (qEl.value.trim()) showResults(); });
