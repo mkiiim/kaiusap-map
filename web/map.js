@@ -1601,7 +1601,8 @@ document.addEventListener("click", e => {
 function summary() {
   const named = nodes.filter(n => n.named && !n.spawned && !n.released);
   const unnamed = nodes.filter(n => !n.named && !n.spawned);
-  const groups = new Set(nodes.map(n => n.project));
+  // The repositories those named sessions are in: the title counts nothing else.
+  const groups = new Set(named.map(n => n.project));
   const reach = named.filter(n => n.state !== "stored").length;
   const owed = demo ? links.filter(l => l.open).length : liveMessages.filter(m => m.owed).length;
   const unread = d3.sum(named, n => n.unread);
