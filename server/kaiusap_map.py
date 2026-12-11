@@ -24,7 +24,7 @@ Installed, it's the `kaiusap-map` command, with web/ beside this file; in the
 repo it runs as `python3 server/kaiusap_map.py`, with web/ one folder up.
 """
 
-__version__ = "0.3.5"
+__version__ = "0.3.6"
 
 import argparse
 import contextlib
@@ -97,8 +97,10 @@ ALLOWED = {("who", "--json"), ("sessions", "--json"), ("messages", "--preview", 
            ("version", "--json")}
 # The oldest kaiusap release with every field the map reads. A field added later
 # arrives in a minor release (kaiusap adds JSON fields under schema 1), and
-# this becomes that release.
-KAIUSAP_MIN = (0, 2, 0)
+# this becomes that release. A fix the map relies on raises it too: 0.5.2 stopped
+# reporting a pane a session only inherited TMUX_PANE from, which Show in terminal
+# and the attach command would otherwise open.
+KAIUSAP_MIN = (0, 5, 2)
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 FULL_REFRESH = 300  # seconds between full `messages` listings

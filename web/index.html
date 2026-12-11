@@ -443,7 +443,7 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
 .search-results li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 5px 10px; cursor: pointer; }
 .search-results li[aria-selected="true"] { background: var(--color-bg); box-shadow: inset 2px 0 0 var(--color-primary); }
 .search-results .name { font-size: 0.83rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.search-results .name mark { background: none; color: var(--color-text); font-weight: 600; }
+.search-results mark { background: none; color: var(--color-text); font-weight: 600; }
 .search-results .kind { font-family: var(--font-mono); font-size: 0.66rem; color: var(--color-text-mid); text-transform: uppercase; letter-spacing: 0.06em; align-self: center; }
 .search-results .sub { grid-column: 1 / -1; font-family: var(--font-mono); font-size: 0.7rem; color: var(--color-text-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-results .none { cursor: default; color: var(--color-text-mid); font-size: 0.83rem; }
@@ -549,8 +549,8 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
   <span class="example" hidden>Example data</span>
   <span id="conn" class="conn" role="status" tabindex="0">connecting…</span>
   <div class="search" id="search">
-    <input id="q" type="search" placeholder="Find a session or repo  /" autocomplete="off" spellcheck="false"
-      role="combobox" aria-label="Find a session or repository" aria-expanded="false" aria-controls="q-results" aria-autocomplete="list">
+    <input id="q" type="search" placeholder="Find a session, repo or message  /" autocomplete="off" spellcheck="false"
+      role="combobox" aria-label="Find a session, repository or message" aria-expanded="false" aria-controls="q-results" aria-autocomplete="list">
     <ul id="q-results" class="search-results" role="listbox" aria-label="Matches" hidden></ul>
   </div>
   <div class="controls">

@@ -42,7 +42,7 @@ The map only reads from kAIusap. It never reads the harnesses or sessions direct
 
 |  | macOS | Linux, including WSL | Windows |
 | --- | --- | --- | --- |
-| [kAIusap](https://github.com/mkiiim/kaiusap) 0.2.0 or later | ✓ | ✓ | ✓ |
+| [kAIusap](https://github.com/mkiiim/kaiusap) 0.5.2 or later | ✓ | ✓ | ✓ |
 | Python 3.12 or later | ✓ | ✓ | ✓ |
 | `uv` | ✓ | ✓ | ✓ |
 | Tailscale, to open the map from your other devices | optional | optional | optional |
@@ -126,7 +126,7 @@ The **Key** button, at the end of the zoom bar, explains every mark, as does the
 ### Find a session
 
 - Click a circle to open its panel.
-- Press `/` to search by handle, name, session id, repository or folder.
+- Press `/` to search by handle, name, session id, repository or folder. Search also finds messages by their subject or the start of their text (three letters or more); picking one opens that conversation.
 - The four cards in **This machine** step you through the sessions that are reachable, have unread messages, owe a reply, or have no handle (more under The side panel).
 - Drag across empty space to select several sessions. Cmd or Ctrl adds to the selection.
 
