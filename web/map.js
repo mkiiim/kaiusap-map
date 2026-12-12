@@ -1639,10 +1639,10 @@ function overview() {
     + (demo ? " Everything here is made up to show the idea." : "");
   const badge = `<svg class="title-mark" width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true"><circle r="9.25" fill="none" stroke="${css("--color-text-dim")}" stroke-width="1.5" stroke-dasharray="2 3"/></svg>`;
   panel.innerHTML = `
-    <div class="panel-head template"><div class="eyebrow">Session</div>
-      <h2 class="with-mark">${badge}<span>No session selected</span></h2></div>
-    <div class="pill-row template" aria-hidden="true"><span class="pill stored">status</span></div>
-    <div class="getback"><p class="note">${esc(note)}</p></div>
+    <div class="panel-head session-head template"><div class="eyebrow">Session</div>
+      <h2 class="with-mark">${badge}<span>No session selected</span></h2>
+      <div class="pill-row template" aria-hidden="true"><span class="pill stored">status</span></div>
+      <div class="getback"><p class="note">${esc(note)}</p></div></div>
     <dl class="kv template" aria-label="Session details, empty until a session is selected">
       ${TEMPLATE_FIELDS.map(f => `<dt>${f}</dt><dd>—</dd>`).join("")}
     </dl>`;
@@ -1998,14 +1998,14 @@ function sessionPanel(d) {
   const fwd = bringForward(d);
   const back = getBack(d);
   panel.innerHTML = `
-    <div class="panel-head"><div class="eyebrow">${d.spawned ? "Spawned agent" : `${providerOf(d.provider).name} session`}</div>
-      <h2 class="with-mark">${titleBadge(d)}<span>${esc(label(d))}</span></h2></div>
+    <div class="panel-head session-head"><div class="eyebrow">${d.spawned ? "Spawned agent" : `${providerOf(d.provider).name} session`}</div>
+      <h2 class="with-mark">${titleBadge(d)}<span>${esc(label(d))}</span></h2>
     <div class="pill-row">${pill(d)}${fwd ? `<button type="button" class="icon" data-focus="${esc(d.id)}" ${fwd.off
         ? `aria-disabled="true" aria-label="${fwd.text}: unavailable. ${esc(fwd.off)}" title="${esc(fwd.off)}"`
         : `aria-label="${fwd.text}" title="${fwd.tip("this session")}"`}>
         ${fwd.icon16}</button>` : ""}
       <span class="focus-msg ${focusMsg.get(d.id)?.ok === false ? "bad" : ""}" role="status" title="${esc(focusMsg.get(d.id)?.message || "")}">${esc(focusMsg.get(d.id)?.short || "")}</span></div>
-    <div class="getback">${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div>
+    <div class="getback">${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
     <dl class="kv">
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>

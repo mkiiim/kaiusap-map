@@ -303,6 +303,9 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 #panel { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; overflow-y: auto; }
 /* The title stays at the top of the panel while the rest scrolls under it. */
 #panel .panel-head { position: sticky; top: 0; z-index: 1; background: var(--color-surface); padding-bottom: var(--space-2); margin-bottom: calc(-1 * var(--space-2)); }
+/* A session's head is one block: its title, status and way back stay in view together while its details scroll. */
+#panel .session-head { display: flex; flex-direction: column; gap: 10px; }
+#panel .session-head .eyebrow { margin-bottom: -6px; }
 /* A rule between blocks, except where two pieces belong together: the title and its status row,
    the back link and the title, and a list's heading row and the list. */
 /* Rules, in three weights by level: 2px --color-border-strong between the panel's docks (the session panel,
