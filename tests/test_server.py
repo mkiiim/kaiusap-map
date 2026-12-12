@@ -102,6 +102,31 @@ class ClientGoesAway(unittest.TestCase):
                 self.assertEqual(self.errors, [])
 
 
+class NoFraming(unittest.TestCase):
+    """No other site may show the map in a frame, where a tricked click would pass the Origin check."""
+
+    def test_every_reply_refuses_framing(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), km.make_handler(km.Hub(None, 1.0, True), port))
+        httpd.daemon_threads = True
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        for path, host, status in (("/", "127.0.0.1", 200), ("/map.js", "127.0.0.1", 200), ("/api/state", "127.0.0.1", 200),
+                                   ("/missing", "127.0.0.1", 404), ("/", "elsewhere.example", 403)):
+            with self.subTest(path=path, host=host):
+                c = HTTPConnection("127.0.0.1", port, timeout=5)
+                self.addCleanup(c.close)
+                c.request("GET", path, headers={"Host": f"{host}:{port}"})
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.status, status)
+                self.assertEqual(r.getheader("Content-Security-Policy"), "frame-ancestors 'none'")
+                self.assertEqual(r.getheader("X-Frame-Options"), "DENY")
+
+
 class SettingsFile(unittest.TestCase):
     """settings.toml: the waves' tuning, read over the built-in values and written by the sliders when allowed."""
 
