@@ -24,7 +24,7 @@ Installed, it's the `kaiusap-map` command, with web/ beside this file; in the
 repo it runs as `python3 server/kaiusap_map.py`, with web/ one folder up.
 """
 
-__version__ = "0.3.6"
+__version__ = "0.3.7"
 
 import argparse
 import contextlib
@@ -45,6 +45,7 @@ from collections import deque
 from datetime import datetime, timezone
 from decimal import Decimal
 from http import HTTPStatus
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
@@ -104,6 +105,7 @@ KAIUSAP_MIN = (0, 5, 2)
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 FULL_REFRESH = 300  # seconds between full `messages` listings
+KAIUSAP_VERSION_EVERY = 60  # seconds between `version` checks, so an upgrade shows without a restart
 KAIUSAP_TIMEOUT = 15
 HEARTBEAT = 15
 
@@ -200,6 +202,21 @@ def kaiusap_too_old(exe):
     return None
 
 
+def kaiusap_version(exe):
+    """kaiusap's version and short commit for About, or None when it doesn't say."""
+    if not exe:
+        return None
+    try:
+        v = run_kaiusap(exe, "version", "--json")
+    except (OSError, RuntimeError, ValueError):
+        return None
+    version, commit = v.get("version"), v.get("commit")
+    if not isinstance(version, str) or not SEMVER.match(version):
+        return None
+    ok = isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{7,40}", commit)
+    return {"version": version, "commit": commit[:7] if ok else None, "dirty": bool(v.get("dirty"))}
+
+
 def merge(who, sessions):
     """One node per handle; one per unnamed session. Fields from both verbs."""
     nodes = {}
@@ -265,6 +282,8 @@ class Hub:
         self.messages = {}   # id -> row from `messages --json`
         self.as_of = None    # the last listing's as_of, passed back as --since
         self.full_at = 0.0   # monotonic time of the last full listing
+        self.kaiusap = None  # {version, commit, dirty} from `kaiusap version --json`, for About
+        self.kaiusap_at = None  # monotonic time it was last read
         self.payload = self._encode()
         # Example data keeps its layout in the browser only.
         self.layouts = None if demo else Layouts(self.cond, LAYOUT_FILE, lambda: [n["id"] for n in self.nodes])
@@ -272,7 +291,7 @@ class Hub:
     def _encode(self):
         return json.dumps({
             "schema": 1, "demo": self.demo, "updated": self.updated, "host": HOST,
-            "version": __version__, "build": BUILD,
+            "version": __version__, "build": BUILD, "kaiusap": self.kaiusap,
             "error": self.error, "warnings": self.warnings, "nodes": self.nodes,
             "focus_unavailable": focus.unavailable_reason(),
             "messages": sorted(self.messages.values(), key=lambda m: (m["at"], m["id"])),
@@ -312,13 +331,18 @@ class Hub:
         except Exception as e:  # keep the last good messages on failure
             messages = self.messages
             errors.append(str(e))
+        kaiusap = self.kaiusap
+        if self.kaiusap_at is None or time.monotonic() - self.kaiusap_at > KAIUSAP_VERSION_EVERY:
+            kaiusap = kaiusap_version(self.exe) or kaiusap
+            self.kaiusap_at = time.monotonic()
         error = "; ".join(errors) or None
         with self.cond:
             # The first poll always counts as a change, so pages get a first state even when it's empty.
-            changed = (self.version == 0 or (nodes, warnings, error, messages)
-                       != (self.nodes, self.warnings, self.error, self.messages))
+            changed = (self.version == 0 or (nodes, warnings, error, messages, kaiusap)
+                       != (self.nodes, self.warnings, self.error, self.messages, self.kaiusap))
             self.updated = now_iso()
             self.nodes, self.warnings, self.error, self.messages = nodes, warnings, error, messages
+            self.kaiusap = kaiusap
             self.payload = self._encode()
             if changed:
                 self.version += 1
@@ -991,12 +1015,34 @@ def port_open(port):
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def map_on_port(port):
+    """The version a map answering on this port reports, or None if no map answers there."""
+    conn = HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", "/api/state")
+        r = conn.getresponse()
+        state = json.loads(r.read()) if r.status == 200 else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        conn.close()
+    version = state.get("version") if isinstance(state, dict) else None
+    return version if isinstance(version, str) and SEMVER.match(version) else None
+
+
 def cmd_start(args):
     st = running()
     if st:
         print(f"kaiusap-map: already running at {st['url']} (pid {st['pid']}).")
         if args.open:
             webbrowser.open(st["url"])
+        return 0
+    other = map_on_port(args.port)
+    if other:
+        url = f"http://127.0.0.1:{args.port}/"
+        print(f"kaiusap-map: a map ({other}) is already running at {url}, started some other way.")
+        if args.open:
+            webbrowser.open(url)
         return 0
     if port_open(args.port):
         print(f"kaiusap-map: something else is listening on 127.0.0.1:{args.port}. Pass another --port.", file=sys.stderr)
@@ -1052,6 +1098,11 @@ def cmd_start(args):
 def cmd_stop(args):
     st = running()
     if not st:
+        other = map_on_port(args.port)
+        if other:
+            print(f"kaiusap-map: the map ({other}) at http://127.0.0.1:{args.port}/ was started some other way. "
+                  "Stop it the way it was started.", file=sys.stderr)
+            return 1
         print("kaiusap-map: not running.")
         return 0
     pid = st["pid"]
@@ -1074,6 +1125,11 @@ def cmd_stop(args):
 def cmd_status(args):
     st = running()
     if not st:
+        other = map_on_port(args.port)
+        if other:
+            print(f"kaiusap-map: a map ({other}) is running at http://127.0.0.1:{args.port}/. "
+                  "It was started some other way, so stop it the way it was started.")
+            return 0
         print("kaiusap-map: not running.")
         return 1
     print(f"kaiusap-map: running at {st['url']}{' (example data)' if st.get('demo') else ''} "

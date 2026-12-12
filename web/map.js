@@ -3,6 +3,9 @@
 // nodes: {id, provider, project (group key), groupLabel, state, unread, name, reason, waiting, owes, spawned, named, dir, r, ...}
 let nodes = [], links = [], byId = new Map();
 let demo = false, subjects = [], liveMessages = [], seenIds = null;
+// A message picked in a session panel's open conversation, {k: link key, id}: its line is lit on the map while
+// the session stays selected. Cleared by picking it again, closing its conversation, or selecting something else.
+let traced = null;
 // Why the server can't bring windows forward on its machine (no focus backend, as on Linux), or null when it can.
 let noFocus = null;
 let lastUpdate = null, lastError = null;
@@ -928,7 +931,8 @@ function updateNodes() {
     s.select("circle").attr("fill", x => css(x.c));
     s.select("text").text(x => x.t).attr("fill", x => css(x.tc));
   });
-  for (const s of [linkSel, headSel]) s?.classed("selected", l => selected?.type === "link" && selected.d === l);
+  for (const s of [linkSel, headSel]) s?.classed("selected", l => selected?.type === "link" && selected.d === l)
+    .classed("traced", l => traced?.k === key(l));
 }
 
 function hullPoints(members) {
@@ -1485,7 +1489,7 @@ const selKey = s => !s ? "" : s.type === "node" ? `node:${s.d.id}` : s.type === 
 let fromDock = false;
 function select(s, from = null) {
   const same = shown !== null && selKey(s) === shown;
-  if (!same) { focusMsg.clear(); backTo = from; }
+  if (!same) { focusMsg.clear(); backTo = from; traced = null; }
   if (!same && shown !== null && !fromDock) setMachine(!s);
   const top = panel.scrollTop;
   selected = s;
@@ -1639,10 +1643,10 @@ function overview() {
     + (demo ? " Everything here is made up to show the idea." : "");
   const badge = `<svg class="title-mark" width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true"><circle r="9.25" fill="none" stroke="${css("--color-text-dim")}" stroke-width="1.5" stroke-dasharray="2 3"/></svg>`;
   panel.innerHTML = `
-    <div class="panel-head template"><div class="eyebrow">Session</div>
-      <h2 class="with-mark">${badge}<span>No session selected</span></h2></div>
-    <div class="pill-row template" aria-hidden="true"><span class="pill stored">status</span></div>
-    <div class="getback"><p class="note">${esc(note)}</p></div>
+    <div class="panel-head session-head template"><div class="eyebrow">Session</div>
+      <h2 class="with-mark">${badge}<span>No session selected</span></h2>
+      <div class="pill-row template" aria-hidden="true"><span class="pill stored">status</span></div>
+      <div class="getback"><p class="note">${esc(note)}</p></div></div>
     <dl class="kv template" aria-label="Session details, empty until a session is selected">
       ${TEMPLATE_FIELDS.map(f => `<dt>${f}</dt><dd>—</dd>`).join("")}
     </dl>`;
@@ -1998,14 +2002,14 @@ function sessionPanel(d) {
   const fwd = bringForward(d);
   const back = getBack(d);
   panel.innerHTML = `
-    <div class="panel-head"><div class="eyebrow">${d.spawned ? "Spawned agent" : `${providerOf(d.provider).name} session`}</div>
-      <h2 class="with-mark">${titleBadge(d)}<span>${esc(label(d))}</span></h2></div>
+    <div class="panel-head session-head"><div class="eyebrow">${d.spawned ? "Spawned agent" : `${providerOf(d.provider).name} session`}</div>
+      <h2 class="with-mark">${titleBadge(d)}<span>${esc(label(d))}</span></h2>
     <div class="pill-row">${pill(d)}${fwd ? `<button type="button" class="icon" data-focus="${esc(d.id)}" ${fwd.off
         ? `aria-disabled="true" aria-label="${fwd.text}: unavailable. ${esc(fwd.off)}" title="${esc(fwd.off)}"`
         : `aria-label="${fwd.text}" title="${fwd.tip("this session")}"`}>
         ${fwd.icon16}</button>` : ""}
       <span class="focus-msg ${focusMsg.get(d.id)?.ok === false ? "bad" : ""}" role="status" title="${esc(focusMsg.get(d.id)?.message || "")}">${esc(focusMsg.get(d.id)?.short || "")}</span></div>
-    <div class="getback">${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div>
+    <div class="getback">${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
     <dl class="kv">
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>
@@ -2030,6 +2034,7 @@ function sessionPanel(d) {
     const k = b.dataset.conv, was = openConv;
     const oldList = was ? panel.querySelector(`[data-conv="${CSS.escape(was)}"]`)?.closest("li")?.querySelector(".thread-list") : null;
     const oldH = oldList ? oldList.getBoundingClientRect().height : 0;
+    if (traced?.k === k || was === k) { traced = null; updateNodes(); }
     if (was === k) { // closing: the chevron turns now, the threads ease shut, then the panel redraws
       b.setAttribute("aria-expanded", "false");
       ease(oldList, "height", oldH, 0, () => { openConv = null; select(selected); panel.querySelector(`[data-conv="${CSS.escape(k)}"]`)?.focus(); });
@@ -2042,6 +2047,15 @@ function sessionPanel(d) {
     if (nu) ease(nu, "height", 0, nu.scrollHeight);
     if (was && oldH) ease(panel.querySelector(`[data-conv="${CSS.escape(was)}"]`)?.closest("li"), "marginBottom", oldH, 0);
     if (e.detail === 0) panel.querySelector(`[data-conv="${CSS.escape(k)}"]`)?.focus();
+  }));
+  // A message in the open conversation lights its line on the map; the session stays selected.
+  panel.querySelectorAll(".thread-list [data-msg]").forEach(li => li.addEventListener("click", e => {
+    if (e.target.closest("button, a, code")) return;
+    const k = li.closest("li.conv")?.querySelector("[data-conv]")?.dataset.conv, id = li.dataset.msg;
+    if (!k) return;
+    traced = traced?.k === k && traced.id === id ? null : { k, id };
+    panel.querySelectorAll(".thread-list [data-msg]").forEach(x => x.classList.toggle("traced", !!traced && x === li));
+    updateNodes();
   }));
   // Greyed out: a tap says why under the button, without asking the server.
   panel.querySelector("[data-focus]")?.addEventListener("click", e => {
@@ -2098,12 +2112,13 @@ function previewLine(m) {
 let openConv = null;
 // A conversation's messages as list items: threads with their replies, or (example data) newest or oldest first.
 function threadItems(l) {
-  if (demo) return l.messages.slice().sort((a, b) => order === "newest" ? a.ago - b.ago : b.ago - a.ago).map(m => `
-      <li><span>${esc(m.subject)}</span>${msgPill(m)}
+  const on = (m, i) => `data-msg="${esc(m.id ?? i)}"${traced?.k === key(l) && traced.id === String(m.id ?? i) ? ' class="traced"' : ""}`;
+  if (demo) return l.messages.slice().sort((a, b) => order === "newest" ? a.ago - b.ago : b.ago - a.ago).map((m, i) => `
+      <li ${on(m, i)}><span>${esc(m.subject)}</span>${msgPill(m)}
       <span class="sub">${esc(m.from)} → ${esc(m.to)} · ${ago(m.ago)}${m.replyNeeded ? " · answer expected" : ""}</span></li>`).join("");
   const time = m => new Date(m.atMs).toLocaleString();
   return threads(l.messages).map(t => t.map((m, i) => `
-      <li class="${i ? "reply" : "thread-start"}"><span>${i ? "↳ " : ""}${esc(m.subject)}</span>${msgPill(m)}${previewLine(m)}
+      <li class="${i ? "reply" : "thread-start"}${traced?.k === key(l) && traced.id === m.id ? " traced" : ""}" data-msg="${esc(m.id)}"><span>${i ? "↳ " : ""}${esc(m.subject)}</span>${msgPill(m)}${previewLine(m)}
       <span class="sub" title="${esc(time(m))} · ${esc(m.id)}">${esc(m.from)} → ${esc(m.to)} · ${ago(m.ago)}${m.reply_needed ? " · answer expected" : ""}</span></li>`).join("")).join("");
 }
 function liveLinkPanel(l) {
@@ -2851,15 +2866,33 @@ function showHost(host) {
   const el = document.querySelector("#dock summary");
   el.innerHTML = `This machine${host ? `: <span class="host">${esc(host)}</span>` : ""}`;
 }
-// About, in View options: the server's version and the commit it runs ("modified" when its files differ from it).
-function showAbout(s) {
-  if (s.version) document.getElementById("about-version").textContent = s.version;
-  const b = s.build, el = document.getElementById("about-commit");
-  el.innerHTML = b ? `${esc(b.commit)}${b.modified ? " <i>modified</i>" : ""}` : "<i>unknown</i>";
+// The menu's last line: the map's version and commit, and kaiusap's ("+" when the files differ from the commit).
+function verText(name, version, commit, changed) {
+  return `${name} <b>${esc(version || "?")}${commit ? ` · ${esc(commit)}${changed ? "+" : ""}` : ""}</b>`;
 }
+function showAbout(s) {
+  const m = document.getElementById("ver-map"), b = s.build;
+  m.innerHTML = verText("map", s.version, b?.commit, b?.modified);
+  m.title = `kAIusap map ${s.version || "?"}, ${b ? `commit ${b.commit}${b.modified ? ", with changes not in it" : ""}` : "commit unknown"}`;
+  const k = document.getElementById("ver-kaiusap"), v = s.kaiusap;
+  k.hidden = !v;
+  if (v) { k.innerHTML = verText("kaiusap", v.version, v.commit, v.dirty); k.title = `kAIusap ${v.version}${v.commit ? `, commit ${v.commit}${v.dirty ? ", with changes not in it" : ""}` : ""}`; }
+}
+// The map this page loaded with, from the first state; a later state naming another means the server was
+// upgraded or restarted on different files, and this page still runs the old code.
+let loadedBuild = null;
+function checkUpdated(s) {
+  const id = `${s.version}|${s.build?.commit}|${!!s.build?.modified}`;
+  if (loadedBuild == null) { loadedBuild = id; return; }
+  const el = document.getElementById("updated");
+  el.hidden = id === loadedBuild;
+  if (!el.hidden) el.querySelector("span").textContent = `The map was updated${s.version ? ` to ${s.version}` : ""}. Reload to use it.`;
+}
+document.getElementById("btn-reload").addEventListener("click", () => location.reload());
 function onState(s) {
   showHost(s.host);
   showAbout(s);
+  checkUpdated(s);
   noFocus = s.focus_unavailable || null;
   if (s.demo) { if (es) es.close(); es = null; return enterDemo(); }
   if (!layoutLoaded) { layoutLoaded = true; layout = loadLayout(); restoreZoom(); }

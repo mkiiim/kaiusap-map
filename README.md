@@ -163,7 +163,7 @@ Your layout is kept by the map, so it's still there after a refresh or a restart
 
 ### Get back to a session
 
-A session's panel always shows how to get back to it, with a copy button: usually a `tmux attach`, or a resume command for a session that isn't running. **Show in terminal**, on macOS only for now, brings the session's window to the front. It works for sessions in tmux shown in Ghostty (1.3 or later) or Terminal.app, and for sessions outside tmux in Ghostty. macOS asks you to let the map control Ghostty or Terminal on first run.
+A session's panel always shows how to get back to it, with a copy button, and keeps that, with the session's name and status, in view while its details scroll: usually a `tmux attach`, or a resume command for a session that isn't running. **Show in terminal**, on macOS only for now, brings the session's window to the front. It works for sessions in tmux shown in Ghostty (1.3 or later) or Terminal.app, and for sessions outside tmux in Ghostty. macOS asks you to let the map control Ghostty or Terminal on first run.
 
 **Show in Claude**, also on macOS only, does the same for a session in the Claude desktop app: it opens the app on that session, and if the session has ended, the app reopens it. The app ignores the request for a session you've archived. With several Claude windows open, it switches the main window to the session.
 
@@ -171,13 +171,13 @@ Right-clicking a circle also offers Show in terminal or Show in Claude when its 
 
 ### Read conversations
 
-Click a line, or a conversation in a session's panel, to see its messages grouped into threads. Each message shows only its first two lines. Opening a message does not mark it as read: tell its recipient to read its messages, as you would without the map.
+Click a line, or a conversation in a session's panel, to see its messages grouped into threads. Each message shows only its first two lines. Click a message in a session's panel to light its line on the map; the session stays selected. Opening a message does not mark it as read: tell its recipient to read its messages, as you would without the map.
 
 ### On a mobile browser
 
 The panel and the Key open as sheets from the bottom of the screen, one at a time.
 
-The menu (☰) shows or hides sessions with no handle, sets what scrolling does (not on touch screens), switches between light, dark and system mode, and turns on **Waves**: ripples (Water) or rings (Rings) spreading across the sea from every session with a turn running. Waves are off unless you choose them, and always off when your system asks for reduced motion. Its About section shows the map's version and the commit it runs. The funnel beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set the funnel is lit and names it; search still finds the hidden sessions.
+The menu (☰) shows or hides sessions with no handle, sets what scrolling does (not on touch screens), switches between light, dark and system mode, and turns on **Waves**: ripples (Water) or rings (Rings) spreading across the sea from every session with a turn running. Waves are off unless you choose them, and always off when your system asks for reduced motion. Its last line shows the versions and commits of the map and of kAIusap. If the map is upgraded while a page is open, the page says so and offers to reload. The funnel beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set the funnel is lit and names it; search still finds the hidden sessions.
 
 ## Key
 

@@ -199,11 +199,13 @@ main.collapsed #resizer::after { display: none; }
 #waves-tune input[type="range"]:focus-visible { outline: none; }
 #waves-tune input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--color-primary-light), 0 0 0 4px var(--color-primary); }
 #waves-tune input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--color-primary-light), 0 0 0 4px var(--color-primary); }
-/* About: which map this is. Rows like the sliders': a label, then the value in mono, selectable to copy. */
-.vo .about dl { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 10px; margin: 0; align-items: center; }
-.vo .about dt { font-size: var(--text-xs); color: var(--color-text-mid); line-height: var(--ctl-h); }
-.vo .about dd { margin: 0; font: 400 var(--text-2xs)/var(--ctl-h) var(--font-mono); color: var(--color-text); user-select: text; overflow-wrap: anywhere; }
-.vo .about dd i { font-style: normal; color: var(--color-text-dim); }
+/* Versions: one line of small print under the menu, the map's and kaiusap's, selectable to copy. A "+" after a
+   commit means the files differ from it; the full details are in each one's tooltip. */
+.vo .vo-foot { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 7px 14px 8px; border-top: 1px solid var(--color-border);
+  background: var(--color-bg); border-radius: 0 0 var(--radius-card) var(--radius-card);
+  font: 400 var(--text-2xs)/1.5 var(--font-mono); color: var(--color-text-dim); user-select: text; }
+.vo .vo-foot span { white-space: nowrap; }
+.vo .vo-foot b { font-weight: 400; color: var(--color-text-mid); }
 #waves-tune .tune-foot { display: flex; justify-content: flex-end; margin: 8px 0 0; }
 #tune-reset { height: var(--ctl-h); padding: 0 10px; border-color: var(--color-border-strong); background: var(--color-surface); font-size: 0.78rem; }
 #tune-reset:hover { color: var(--color-primary); }
@@ -264,6 +266,10 @@ h2 .peer:hover { text-decoration-color: currentColor; }
 .list li.conv > .thread-list { margin-left: 18px; } /* the threads hang from the name too */
 .list .thread-list { grid-column: 1 / -1; margin: 6px 0 2px; padding-left: 10px; border-left: 1px solid var(--color-border); }
 .list .thread-list li:first-child { margin-top: 0; }
+/* In a session's panel a message can be picked to light its line on the map. */
+.list li.conv .thread-list li[data-msg] { cursor: pointer; border-radius: var(--radius-sm); }
+.list li.conv .thread-list li[data-msg]:hover { background: var(--color-bg); }
+.list li.conv .thread-list li.traced { background: var(--color-primary-light); box-shadow: inset 2px 0 0 var(--color-primary); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; }
 .stat { position: relative; display: flex; flex-direction: column; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 10px; }
 /* Two real buttons (kaiusap-DS "Summary card lists"): the body steps through the sessions, the chevron lists them. */
@@ -301,6 +307,9 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 #panel { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; overflow-y: auto; }
 /* The title stays at the top of the panel while the rest scrolls under it. */
 #panel .panel-head { position: sticky; top: 0; z-index: 1; background: var(--color-surface); padding-bottom: var(--space-2); margin-bottom: calc(-1 * var(--space-2)); }
+/* A session's head is one block: its title, status and way back stay in view together while its details scroll. */
+#panel .session-head { display: flex; flex-direction: column; gap: 10px; }
+#panel .session-head .eyebrow { margin-bottom: -6px; }
 /* A rule between blocks, except where two pieces belong together: the title and its status row,
    the back link and the title, and a list's heading row and the list. */
 /* Rules, in three weights by level: 2px --color-border-strong between the panel's docks (the session panel,
@@ -353,6 +362,9 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 .link { stroke: var(--color-text-dim); stroke-linecap: round; cursor: pointer; }
 .link.recent { stroke: var(--color-primary); } /* mail in the last 60 min */
 .link.selected { stroke: var(--color-primary); }
+/* A message picked in a session's conversation: its line in full colour and strength while the session stays selected. */
+.link.traced { stroke: var(--color-primary); stroke-opacity: 1; filter: drop-shadow(0 0 3px var(--color-primary)); }
+.link-head.traced { fill: var(--color-primary); fill-opacity: 1; }
 .link-head { fill: var(--color-text-dim); pointer-events: none; }
 .link-head.recent, .link-head.selected { fill: var(--color-primary); }
 .link-hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
@@ -406,6 +418,11 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
 .conn.error::before { background: var(--color-danger); }
 .banner { padding: 8px max(16px, env(safe-area-inset-left, 0px)); font-size: 0.8rem; color: var(--color-danger);
   background: var(--color-danger-light); border-bottom: 1px solid var(--color-danger); overflow-wrap: anywhere; }
+/* The server now runs a different map than this page loaded: say so until the page is reloaded. */
+.updated { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px max(16px, env(safe-area-inset-left, 0px));
+  font-size: var(--text-xs); color: var(--color-info); background: var(--color-info-light); border-bottom: 1px solid var(--color-info); }
+.updated[hidden] { display: none; }
+.updated button { height: var(--ctl-h); padding: 0 10px; font-size: var(--text-xs); color: var(--color-info); border-color: var(--color-info); background: var(--color-surface); }
 .node.unnamed .body { opacity: 0.55; stroke-dasharray: 1 2; }
 .node.unnamed .label { fill: var(--color-text-mid); }
 .node.released .body { fill: none; stroke: var(--color-text-dim); stroke-width: 1.5; stroke-dasharray: 2 3; opacity: 1; }
@@ -600,18 +617,13 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7a4.5 4.5 0 1 0 1.32-3.18"/><path d="M2.5 1.75v2.5H5"/></svg>Reset to defaults</button></p>
           </div>
         </section>
-        <section class="about">
-          <p class="eyebrow">About</p>
-          <dl>
-            <dt>Version</dt><dd id="about-version">–</dd>
-            <dt>Commit</dt><dd id="about-commit">–</dd>
-          </dl>
-        </section>
+        <p class="vo-foot" aria-label="Versions"><span id="ver-map">map <b>–</b></span><span id="ver-kaiusap" hidden>kaiusap <b>–</b></span></p>
       </div>
     </div>
   </div>
 </header>
 <div id="banner" class="banner" role="alert" hidden></div>
+<div id="updated" class="updated" role="status" hidden><span></span><button type="button" id="btn-reload">Reload</button></div>
 <main>
   <div id="stage">
     <canvas id="waves" aria-hidden="true"></canvas>
