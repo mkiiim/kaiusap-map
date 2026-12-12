@@ -45,6 +45,7 @@ from collections import deque
 from datetime import datetime, timezone
 from decimal import Decimal
 from http import HTTPStatus
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
@@ -1014,12 +1015,34 @@ def port_open(port):
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def map_on_port(port):
+    """The version a map answering on this port reports, or None if no map answers there."""
+    conn = HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", "/api/state")
+        r = conn.getresponse()
+        state = json.loads(r.read()) if r.status == 200 else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        conn.close()
+    version = state.get("version") if isinstance(state, dict) else None
+    return version if isinstance(version, str) and SEMVER.match(version) else None
+
+
 def cmd_start(args):
     st = running()
     if st:
         print(f"kaiusap-map: already running at {st['url']} (pid {st['pid']}).")
         if args.open:
             webbrowser.open(st["url"])
+        return 0
+    other = map_on_port(args.port)
+    if other:
+        url = f"http://127.0.0.1:{args.port}/"
+        print(f"kaiusap-map: a map ({other}) is already running at {url}, started some other way.")
+        if args.open:
+            webbrowser.open(url)
         return 0
     if port_open(args.port):
         print(f"kaiusap-map: something else is listening on 127.0.0.1:{args.port}. Pass another --port.", file=sys.stderr)
@@ -1075,6 +1098,11 @@ def cmd_start(args):
 def cmd_stop(args):
     st = running()
     if not st:
+        other = map_on_port(args.port)
+        if other:
+            print(f"kaiusap-map: the map ({other}) at http://127.0.0.1:{args.port}/ was started some other way. "
+                  "Stop it the way it was started.", file=sys.stderr)
+            return 1
         print("kaiusap-map: not running.")
         return 0
     pid = st["pid"]
@@ -1097,6 +1125,11 @@ def cmd_stop(args):
 def cmd_status(args):
     st = running()
     if not st:
+        other = map_on_port(args.port)
+        if other:
+            print(f"kaiusap-map: a map ({other}) is running at http://127.0.0.1:{args.port}/. "
+                  "It was started some other way, so stop it the way it was started.")
+            return 0
         print("kaiusap-map: not running.")
         return 1
     print(f"kaiusap-map: running at {st['url']}{' (example data)' if st.get('demo') else ''} "

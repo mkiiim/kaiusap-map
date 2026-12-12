@@ -9,7 +9,7 @@ import threading
 import time
 import tomllib
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from io import StringIO
@@ -264,6 +264,80 @@ class SettingsFile(unittest.TestCase):
         self.assertEqual(r.status, 200)
         self.assertTrue(s["waves"]["tuning"])
         self.assertEqual(set(s["waves"]), {"tuning", "water", "rings"})
+
+class MapOnPort(unittest.TestCase):
+    """status, start and stop see a map started some other way, such as by launchd."""
+
+    def serve(self, status, body):
+        from http.server import BaseHTTPRequestHandler
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1]
+
+    def free_port(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+
+    def test_a_map_answers(self):
+        port = self.serve(200, json.dumps({"version": "0.3.6", "sessions": []}).encode())
+        self.assertEqual(km.map_on_port(port), "0.3.6")
+
+    def test_nothing_listening(self):
+        self.assertIsNone(km.map_on_port(self.free_port()))
+
+    def test_something_else_listening(self):
+        self.assertIsNone(km.map_on_port(self.serve(200, b"<html>hello</html>")))
+        self.assertIsNone(km.map_on_port(self.serve(404, b"")))
+        self.assertIsNone(km.map_on_port(self.serve(200, b'{"version": "latest"}')))
+
+    def run_cmd(self, cmd, port):
+        args = type("Args", (), {"port": port, "open": False})()
+        out, err = StringIO(), StringIO()
+        orig = km.running
+        km.running = lambda: None
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                code = cmd(args)
+        finally:
+            km.running = orig
+        return code, out.getvalue() + err.getvalue()
+
+    def test_status_sees_it(self):
+        port = self.serve(200, json.dumps({"version": "0.3.6"}).encode())
+        code, text = self.run_cmd(km.cmd_status, port)
+        self.assertEqual(code, 0)
+        self.assertIn("0.3.6", text)
+        self.assertIn(f"127.0.0.1:{port}", text)
+
+    def test_status_not_running(self):
+        code, text = self.run_cmd(km.cmd_status, self.free_port())
+        self.assertEqual(code, 1)
+        self.assertIn("not running", text)
+
+    def test_stop_leaves_it_alone(self):
+        port = self.serve(200, json.dumps({"version": "0.3.6"}).encode())
+        code, text = self.run_cmd(km.cmd_stop, port)
+        self.assertEqual(code, 1)
+        self.assertIn("some other way", text)
+
+    def test_start_reports_it(self):
+        port = self.serve(200, json.dumps({"version": "0.3.6"}).encode())
+        code, text = self.run_cmd(km.cmd_start, port)
+        self.assertEqual(code, 0)
+        self.assertIn("already running", text)
 
 
 if __name__ == "__main__":
