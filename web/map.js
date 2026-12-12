@@ -1085,6 +1085,8 @@ function animateOwed(now) {
     const k = h.k;
     if (!k) return;
     owed = true;
+    // Two sessions almost touching leave no room for the dashes, only the arrowhead.
+    if (k.backLen < 1) { d3.select(this).select(".flow-dots").selectAll("line").remove(); return; }
     const L = k.backLen, n = Math.max(2, Math.round(2 * L / OWED_DOTS.gap)), period = 2 * L / OWED_DOTS.speed * 1000;
     const base = stillMotion.matches ? 0 : now / period;
     d3.select(this).select(".flow-dots").selectAll("line").data(d3.range(n)).join("line")
