@@ -171,7 +171,7 @@ Right-clicking a circle also offers Show in terminal or Show in Claude when its 
 
 ### Read conversations
 
-Click a line, or a conversation in a session's panel, to see its messages grouped into threads. Each message shows only its first two lines. Opening a message does not mark it as read: tell its recipient to read its messages, as you would without the map.
+Click a line, or a conversation in a session's panel, to see its messages grouped into threads. Each message shows only its first two lines. Click a message in a session's panel to light its line on the map; the session stays selected. Opening a message does not mark it as read: tell its recipient to read its messages, as you would without the map.
 
 ### On a mobile browser
 

@@ -266,6 +266,10 @@ h2 .peer:hover { text-decoration-color: currentColor; }
 .list li.conv > .thread-list { margin-left: 18px; } /* the threads hang from the name too */
 .list .thread-list { grid-column: 1 / -1; margin: 6px 0 2px; padding-left: 10px; border-left: 1px solid var(--color-border); }
 .list .thread-list li:first-child { margin-top: 0; }
+/* In a session's panel a message can be picked to light its line on the map. */
+.list li.conv .thread-list li[data-msg] { cursor: pointer; border-radius: var(--radius-sm); }
+.list li.conv .thread-list li[data-msg]:hover { background: var(--color-bg); }
+.list li.conv .thread-list li.traced { background: var(--color-primary-light); box-shadow: inset 2px 0 0 var(--color-primary); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; }
 .stat { position: relative; display: flex; flex-direction: column; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 10px; }
 /* Two real buttons (kaiusap-DS "Summary card lists"): the body steps through the sessions, the chevron lists them. */
@@ -358,6 +362,9 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 .link { stroke: var(--color-text-dim); stroke-linecap: round; cursor: pointer; }
 .link.recent { stroke: var(--color-primary); } /* mail in the last 60 min */
 .link.selected { stroke: var(--color-primary); }
+/* A message picked in a session's conversation: its line in full colour and strength while the session stays selected. */
+.link.traced { stroke: var(--color-primary); stroke-opacity: 1; filter: drop-shadow(0 0 3px var(--color-primary)); }
+.link-head.traced { fill: var(--color-primary); fill-opacity: 1; }
 .link-head { fill: var(--color-text-dim); pointer-events: none; }
 .link-head.recent, .link-head.selected { fill: var(--color-primary); }
 .link-hit { stroke: transparent; stroke-width: 14; cursor: pointer; }

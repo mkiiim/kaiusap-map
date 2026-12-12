@@ -3,6 +3,9 @@
 // nodes: {id, provider, project (group key), groupLabel, state, unread, name, reason, waiting, owes, spawned, named, dir, r, ...}
 let nodes = [], links = [], byId = new Map();
 let demo = false, subjects = [], liveMessages = [], seenIds = null;
+// A message picked in a session panel's open conversation, {k: link key, id}: its line is lit on the map while
+// the session stays selected. Cleared by picking it again, closing its conversation, or selecting something else.
+let traced = null;
 // Why the server can't bring windows forward on its machine (no focus backend, as on Linux), or null when it can.
 let noFocus = null;
 let lastUpdate = null, lastError = null;
@@ -928,7 +931,8 @@ function updateNodes() {
     s.select("circle").attr("fill", x => css(x.c));
     s.select("text").text(x => x.t).attr("fill", x => css(x.tc));
   });
-  for (const s of [linkSel, headSel]) s?.classed("selected", l => selected?.type === "link" && selected.d === l);
+  for (const s of [linkSel, headSel]) s?.classed("selected", l => selected?.type === "link" && selected.d === l)
+    .classed("traced", l => traced?.k === key(l));
 }
 
 function hullPoints(members) {
@@ -1485,7 +1489,7 @@ const selKey = s => !s ? "" : s.type === "node" ? `node:${s.d.id}` : s.type === 
 let fromDock = false;
 function select(s, from = null) {
   const same = shown !== null && selKey(s) === shown;
-  if (!same) { focusMsg.clear(); backTo = from; }
+  if (!same) { focusMsg.clear(); backTo = from; traced = null; }
   if (!same && shown !== null && !fromDock) setMachine(!s);
   const top = panel.scrollTop;
   selected = s;
@@ -2030,6 +2034,7 @@ function sessionPanel(d) {
     const k = b.dataset.conv, was = openConv;
     const oldList = was ? panel.querySelector(`[data-conv="${CSS.escape(was)}"]`)?.closest("li")?.querySelector(".thread-list") : null;
     const oldH = oldList ? oldList.getBoundingClientRect().height : 0;
+    if (traced?.k === k || was === k) { traced = null; updateNodes(); }
     if (was === k) { // closing: the chevron turns now, the threads ease shut, then the panel redraws
       b.setAttribute("aria-expanded", "false");
       ease(oldList, "height", oldH, 0, () => { openConv = null; select(selected); panel.querySelector(`[data-conv="${CSS.escape(k)}"]`)?.focus(); });
@@ -2042,6 +2047,15 @@ function sessionPanel(d) {
     if (nu) ease(nu, "height", 0, nu.scrollHeight);
     if (was && oldH) ease(panel.querySelector(`[data-conv="${CSS.escape(was)}"]`)?.closest("li"), "marginBottom", oldH, 0);
     if (e.detail === 0) panel.querySelector(`[data-conv="${CSS.escape(k)}"]`)?.focus();
+  }));
+  // A message in the open conversation lights its line on the map; the session stays selected.
+  panel.querySelectorAll(".thread-list [data-msg]").forEach(li => li.addEventListener("click", e => {
+    if (e.target.closest("button, a, code")) return;
+    const k = li.closest("li.conv")?.querySelector("[data-conv]")?.dataset.conv, id = li.dataset.msg;
+    if (!k) return;
+    traced = traced?.k === k && traced.id === id ? null : { k, id };
+    panel.querySelectorAll(".thread-list [data-msg]").forEach(x => x.classList.toggle("traced", !!traced && x === li));
+    updateNodes();
   }));
   // Greyed out: a tap says why under the button, without asking the server.
   panel.querySelector("[data-focus]")?.addEventListener("click", e => {
@@ -2098,12 +2112,13 @@ function previewLine(m) {
 let openConv = null;
 // A conversation's messages as list items: threads with their replies, or (example data) newest or oldest first.
 function threadItems(l) {
-  if (demo) return l.messages.slice().sort((a, b) => order === "newest" ? a.ago - b.ago : b.ago - a.ago).map(m => `
-      <li><span>${esc(m.subject)}</span>${msgPill(m)}
+  const on = (m, i) => `data-msg="${esc(m.id ?? i)}"${traced?.k === key(l) && traced.id === String(m.id ?? i) ? ' class="traced"' : ""}`;
+  if (demo) return l.messages.slice().sort((a, b) => order === "newest" ? a.ago - b.ago : b.ago - a.ago).map((m, i) => `
+      <li ${on(m, i)}><span>${esc(m.subject)}</span>${msgPill(m)}
       <span class="sub">${esc(m.from)} → ${esc(m.to)} · ${ago(m.ago)}${m.replyNeeded ? " · answer expected" : ""}</span></li>`).join("");
   const time = m => new Date(m.atMs).toLocaleString();
   return threads(l.messages).map(t => t.map((m, i) => `
-      <li class="${i ? "reply" : "thread-start"}"><span>${i ? "↳ " : ""}${esc(m.subject)}</span>${msgPill(m)}${previewLine(m)}
+      <li class="${i ? "reply" : "thread-start"}${traced?.k === key(l) && traced.id === m.id ? " traced" : ""}" data-msg="${esc(m.id)}"><span>${i ? "↳ " : ""}${esc(m.subject)}</span>${msgPill(m)}${previewLine(m)}
       <span class="sub" title="${esc(time(m))} · ${esc(m.id)}">${esc(m.from)} → ${esc(m.to)} · ${ago(m.ago)}${m.reply_needed ? " · answer expected" : ""}</span></li>`).join("")).join("");
 }
 function liveLinkPanel(l) {
