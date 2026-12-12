@@ -305,8 +305,10 @@ button.stat-step { cursor: pointer; }
 .lg-still { display: none; } /* the Key's reduced-motion form of Turn running: three still dots, no ring */
 p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height: 1.5; }
 #panel { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; overflow-y: auto; }
-/* The title stays at the top of the panel while the rest scrolls under it. */
-#panel .panel-head { position: sticky; top: 0; z-index: 1; background: var(--color-surface); padding-bottom: var(--space-2); margin-bottom: calc(-1 * var(--space-2)); }
+/* The title stays at the top of the panel while the rest scrolls under it. The rule below it is its own
+   bottom edge, so it stays put too; what follows draws none. */
+#panel .panel-head { position: sticky; top: 0; z-index: 1; background: var(--color-surface); padding-bottom: 14px; border-bottom: 1px solid var(--color-border-strong); margin-bottom: 2px; }
+#panel .panel-head + .kv { margin-top: 0; }
 /* A session's head is one block: its title, status and way back stay in view together while its details scroll. */
 #panel .session-head { display: flex; flex-direction: column; gap: 10px; }
 #panel .session-head .eyebrow { margin-bottom: -6px; }
@@ -315,7 +317,7 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 /* Rules, in three weights by level: 2px --color-border-strong between the panel's docks (the session panel,
    This machine, the legend); 1px --color-border-strong between sections within a dock; 1px --color-border
    between rows within a section. */
-#panel > * + *:not(.pill-row):not(.pill-row + .getback):not(.row + .list):not(.back-wrap + *) { border-top: 1px solid var(--color-border-strong); padding-top: var(--space-4); }
+#panel > * + *:not(.pill-row):not(.pill-row + .getback):not(.row + .list):not(.back-wrap + *):not(.panel-head + *) { border-top: 1px solid var(--color-border-strong); padding-top: var(--space-4); }
 #dock { flex-shrink: 0; border-top: 2px solid var(--color-border-strong); padding-top: 12px; }
 #dock summary { cursor: pointer; font-family: var(--font-mono); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--color-text-mid); list-style: none; display: flex; align-items: center; gap: 6px; }
 #dock summary::-webkit-details-marker { display: none; }
@@ -473,6 +475,7 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
 @media (max-width: 760px) {
   aside:has(> #dock[open]:not(.closing)) #panel { flex: none; overflow: hidden; cursor: pointer; }
   aside:has(> #dock[open]:not(.closing)) #panel > :not(.panel-head) { display: none; }
+  aside:has(> #dock[open]:not(.closing)) #panel .panel-head { border-bottom: 0; padding-bottom: var(--space-2); margin-bottom: calc(-1 * var(--space-2)); }
   aside:has(> #dock[open]:not(.closing)) #dock { flex: 1; min-height: 0; overflow-y: auto; }
   #dock .grip { display: none; }
   #dock-body { max-height: none !important; overflow: visible !important; }
