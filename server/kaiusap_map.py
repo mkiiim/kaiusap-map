@@ -24,7 +24,7 @@ Installed, it's the `kaiusap-map` command, with web/ beside this file; in the
 repo it runs as `python3 server/kaiusap_map.py`, with web/ one folder up.
 """
 
-__version__ = "0.3.8"
+__version__ = "0.3.9"
 
 import argparse
 import contextlib
@@ -760,6 +760,13 @@ def make_handler(hub, port, names=()):
                 super().handle()
             except ConnectionError:
                 pass
+
+        def end_headers(self):
+            # No other page may show the map in a frame: a click tricked out of the user there would come from
+            # the map's own page, so the Origin check would let it through. X-Frame-Options is for older browsers.
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+            self.send_header("X-Frame-Options", "DENY")
+            super().end_headers()
 
         def do_GET(self):
             # Refuse other Host headers, so a DNS-rebinding page can't read this.
