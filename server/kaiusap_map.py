@@ -104,6 +104,7 @@ KAIUSAP_MIN = (0, 5, 2)
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 FULL_REFRESH = 300  # seconds between full `messages` listings
+KAIUSAP_VERSION_EVERY = 60  # seconds between `version` checks, so an upgrade shows without a restart
 KAIUSAP_TIMEOUT = 15
 HEARTBEAT = 15
 
@@ -200,6 +201,21 @@ def kaiusap_too_old(exe):
     return None
 
 
+def kaiusap_version(exe):
+    """kaiusap's version and short commit for About, or None when it doesn't say."""
+    if not exe:
+        return None
+    try:
+        v = run_kaiusap(exe, "version", "--json")
+    except (OSError, RuntimeError, ValueError):
+        return None
+    version, commit = v.get("version"), v.get("commit")
+    if not isinstance(version, str) or not SEMVER.match(version):
+        return None
+    ok = isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{7,40}", commit)
+    return {"version": version, "commit": commit[:7] if ok else None, "dirty": bool(v.get("dirty"))}
+
+
 def merge(who, sessions):
     """One node per handle; one per unnamed session. Fields from both verbs."""
     nodes = {}
@@ -265,6 +281,8 @@ class Hub:
         self.messages = {}   # id -> row from `messages --json`
         self.as_of = None    # the last listing's as_of, passed back as --since
         self.full_at = 0.0   # monotonic time of the last full listing
+        self.kaiusap = None  # {version, commit, dirty} from `kaiusap version --json`, for About
+        self.kaiusap_at = None  # monotonic time it was last read
         self.payload = self._encode()
         # Example data keeps its layout in the browser only.
         self.layouts = None if demo else Layouts(self.cond, LAYOUT_FILE, lambda: [n["id"] for n in self.nodes])
@@ -272,7 +290,7 @@ class Hub:
     def _encode(self):
         return json.dumps({
             "schema": 1, "demo": self.demo, "updated": self.updated, "host": HOST,
-            "version": __version__, "build": BUILD,
+            "version": __version__, "build": BUILD, "kaiusap": self.kaiusap,
             "error": self.error, "warnings": self.warnings, "nodes": self.nodes,
             "focus_unavailable": focus.unavailable_reason(),
             "messages": sorted(self.messages.values(), key=lambda m: (m["at"], m["id"])),
@@ -312,13 +330,18 @@ class Hub:
         except Exception as e:  # keep the last good messages on failure
             messages = self.messages
             errors.append(str(e))
+        kaiusap = self.kaiusap
+        if self.kaiusap_at is None or time.monotonic() - self.kaiusap_at > KAIUSAP_VERSION_EVERY:
+            kaiusap = kaiusap_version(self.exe) or kaiusap
+            self.kaiusap_at = time.monotonic()
         error = "; ".join(errors) or None
         with self.cond:
             # The first poll always counts as a change, so pages get a first state even when it's empty.
-            changed = (self.version == 0 or (nodes, warnings, error, messages)
-                       != (self.nodes, self.warnings, self.error, self.messages))
+            changed = (self.version == 0 or (nodes, warnings, error, messages, kaiusap)
+                       != (self.nodes, self.warnings, self.error, self.messages, self.kaiusap))
             self.updated = now_iso()
             self.nodes, self.warnings, self.error, self.messages = nodes, warnings, error, messages
+            self.kaiusap = kaiusap
             self.payload = self._encode()
             if changed:
                 self.version += 1

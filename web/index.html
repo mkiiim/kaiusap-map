@@ -199,11 +199,13 @@ main.collapsed #resizer::after { display: none; }
 #waves-tune input[type="range"]:focus-visible { outline: none; }
 #waves-tune input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--color-primary-light), 0 0 0 4px var(--color-primary); }
 #waves-tune input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--color-primary-light), 0 0 0 4px var(--color-primary); }
-/* About: which map this is. Rows like the sliders': a label, then the value in mono, selectable to copy. */
-.vo .about dl { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 10px; margin: 0; align-items: center; }
-.vo .about dt { font-size: var(--text-xs); color: var(--color-text-mid); line-height: var(--ctl-h); }
-.vo .about dd { margin: 0; font: 400 var(--text-2xs)/var(--ctl-h) var(--font-mono); color: var(--color-text); user-select: text; overflow-wrap: anywhere; }
-.vo .about dd i { font-style: normal; color: var(--color-text-dim); }
+/* Versions: one line of small print under the menu, the map's and kaiusap's, selectable to copy. A "+" after a
+   commit means the files differ from it; the full details are in each one's tooltip. */
+.vo .vo-foot { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 7px 14px 8px; border-top: 1px solid var(--color-border);
+  background: var(--color-bg); border-radius: 0 0 var(--radius-card) var(--radius-card);
+  font: 400 var(--text-2xs)/1.5 var(--font-mono); color: var(--color-text-dim); user-select: text; }
+.vo .vo-foot span { white-space: nowrap; }
+.vo .vo-foot b { font-weight: 400; color: var(--color-text-mid); }
 #waves-tune .tune-foot { display: flex; justify-content: flex-end; margin: 8px 0 0; }
 #tune-reset { height: var(--ctl-h); padding: 0 10px; border-color: var(--color-border-strong); background: var(--color-surface); font-size: 0.78rem; }
 #tune-reset:hover { color: var(--color-primary); }
@@ -406,6 +408,11 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
 .conn.error::before { background: var(--color-danger); }
 .banner { padding: 8px max(16px, env(safe-area-inset-left, 0px)); font-size: 0.8rem; color: var(--color-danger);
   background: var(--color-danger-light); border-bottom: 1px solid var(--color-danger); overflow-wrap: anywhere; }
+/* The server now runs a different map than this page loaded: say so until the page is reloaded. */
+.updated { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px max(16px, env(safe-area-inset-left, 0px));
+  font-size: var(--text-xs); color: var(--color-info); background: var(--color-info-light); border-bottom: 1px solid var(--color-info); }
+.updated[hidden] { display: none; }
+.updated button { height: var(--ctl-h); padding: 0 10px; font-size: var(--text-xs); color: var(--color-info); border-color: var(--color-info); background: var(--color-surface); }
 .node.unnamed .body { opacity: 0.55; stroke-dasharray: 1 2; }
 .node.unnamed .label { fill: var(--color-text-mid); }
 .node.released .body { fill: none; stroke: var(--color-text-dim); stroke-width: 1.5; stroke-dasharray: 2 3; opacity: 1; }
@@ -600,18 +607,13 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7a4.5 4.5 0 1 0 1.32-3.18"/><path d="M2.5 1.75v2.5H5"/></svg>Reset to defaults</button></p>
           </div>
         </section>
-        <section class="about">
-          <p class="eyebrow">About</p>
-          <dl>
-            <dt>Version</dt><dd id="about-version">–</dd>
-            <dt>Commit</dt><dd id="about-commit">–</dd>
-          </dl>
-        </section>
+        <p class="vo-foot" aria-label="Versions"><span id="ver-map">map <b>–</b></span><span id="ver-kaiusap" hidden>kaiusap <b>–</b></span></p>
       </div>
     </div>
   </div>
 </header>
 <div id="banner" class="banner" role="alert" hidden></div>
+<div id="updated" class="updated" role="status" hidden><span></span><button type="button" id="btn-reload">Reload</button></div>
 <main>
   <div id="stage">
     <canvas id="waves" aria-hidden="true"></canvas>

@@ -2851,15 +2851,33 @@ function showHost(host) {
   const el = document.querySelector("#dock summary");
   el.innerHTML = `This machine${host ? `: <span class="host">${esc(host)}</span>` : ""}`;
 }
-// About, in View options: the server's version and the commit it runs ("modified" when its files differ from it).
-function showAbout(s) {
-  if (s.version) document.getElementById("about-version").textContent = s.version;
-  const b = s.build, el = document.getElementById("about-commit");
-  el.innerHTML = b ? `${esc(b.commit)}${b.modified ? " <i>modified</i>" : ""}` : "<i>unknown</i>";
+// The menu's last line: the map's version and commit, and kaiusap's ("+" when the files differ from the commit).
+function verText(name, version, commit, changed) {
+  return `${name} <b>${esc(version || "?")}${commit ? ` · ${esc(commit)}${changed ? "+" : ""}` : ""}</b>`;
 }
+function showAbout(s) {
+  const m = document.getElementById("ver-map"), b = s.build;
+  m.innerHTML = verText("map", s.version, b?.commit, b?.modified);
+  m.title = `kAIusap map ${s.version || "?"}, ${b ? `commit ${b.commit}${b.modified ? ", with changes not in it" : ""}` : "commit unknown"}`;
+  const k = document.getElementById("ver-kaiusap"), v = s.kaiusap;
+  k.hidden = !v;
+  if (v) { k.innerHTML = verText("kaiusap", v.version, v.commit, v.dirty); k.title = `kAIusap ${v.version}${v.commit ? `, commit ${v.commit}${v.dirty ? ", with changes not in it" : ""}` : ""}`; }
+}
+// The map this page loaded with, from the first state; a later state naming another means the server was
+// upgraded or restarted on different files, and this page still runs the old code.
+let loadedBuild = null;
+function checkUpdated(s) {
+  const id = `${s.version}|${s.build?.commit}|${!!s.build?.modified}`;
+  if (loadedBuild == null) { loadedBuild = id; return; }
+  const el = document.getElementById("updated");
+  el.hidden = id === loadedBuild;
+  if (!el.hidden) el.querySelector("span").textContent = `The map was updated${s.version ? ` to ${s.version}` : ""}. Reload to use it.`;
+}
+document.getElementById("btn-reload").addEventListener("click", () => location.reload());
 function onState(s) {
   showHost(s.host);
   showAbout(s);
+  checkUpdated(s);
   noFocus = s.focus_unavailable || null;
   if (s.demo) { if (es) es.close(); es = null; return enterDemo(); }
   if (!layoutLoaded) { layoutLoaded = true; layout = loadLayout(); restoreZoom(); }

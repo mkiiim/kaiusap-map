@@ -299,3 +299,36 @@ class BuildCommit(unittest.TestCase):
         b = km.build_commit()
         if b is not None:  # run from a git checkout
             self.assertRegex(b["commit"], r"^[0-9a-f]{7,40}$")
+
+
+class KaiusapVersion(unittest.TestCase):
+    """kaiusap_version: kaiusap's version and short commit for the menu's last line, or None."""
+
+    def answer(self, data):
+        old = km.run_kaiusap
+        def fake(exe, *args):
+            if isinstance(data, Exception):
+                raise data
+            return data
+        km.run_kaiusap = fake
+        self.addCleanup(setattr, km, "run_kaiusap", old)
+        return km.kaiusap_version("kaiusap")
+
+    def test_version_and_commit(self):
+        self.assertEqual(self.answer({"version": "0.5.2", "commit": "6ad0d1f3107465d7968ad3ce3c90acfe81c966c5", "dirty": False}),
+                         {"version": "0.5.2", "commit": "6ad0d1f", "dirty": False})
+
+    def test_dirty(self):
+        self.assertTrue(self.answer({"version": "0.5.2", "commit": "6ad0d1f", "dirty": True})["dirty"])
+
+    def test_bad_commit_dropped(self):
+        self.assertIsNone(self.answer({"version": "0.5.2", "commit": "<script>"})["commit"])
+
+    def test_bad_version(self):
+        self.assertIsNone(self.answer({"version": "<b>new</b>"}))
+
+    def test_no_answer(self):
+        self.assertIsNone(self.answer(RuntimeError("kaiusap version took longer than 15 s")))
+
+    def test_no_kaiusap(self):
+        self.assertIsNone(km.kaiusap_version(None))
