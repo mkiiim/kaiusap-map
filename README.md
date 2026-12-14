@@ -141,6 +141,7 @@ The panel on the side shows what you've selected, and the **This machine** card 
 - Its handle, name, folder, where it runs (in tmux, outside tmux, or in an app such as Claude), unread count, and whether it owes a reply.
 - The harness and version it's running, and how much of its context it has used.
 - Any handles it held before, under **Formerly**.
+- The agents it has spawned, such as subagents: what each is doing, or how it ended. On the map, those still under way are small moons circling the session. Needs kAIusap 0.6.0 or later, and OpenCode 2 isn't covered.
 - Its **Conversations**, each opening in place to show its threads.
 
 **This machine** shows a summary of all the sessions:
@@ -210,6 +211,8 @@ Colour is the harness. Logo is the model provider.
 | --- | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/turn-waiting-on-your-approval-or-input-dark.svg"><img src="docs/key/turn-waiting-on-your-approval-or-input-light.svg" alt="Turn waiting"></picture> | Yellow badge with "!" | Turn waiting on your approval or input |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/turn-running-dark.svg"><img src="docs/key/turn-running-light.svg" alt="Turn running"></picture> | Grey ring pulsing outward (or three still dots under the name if your system is set to reduce motion) | Turn running |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/spawned-agent-dark.svg"><img src="docs/key/spawned-agent-light.svg" alt="Spawned agent"></picture> | Small circle orbiting a session | Spawned agent: a moon of its session, moving while it runs |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/stopped-moon-dark.svg"><img src="docs/key/stopped-moon-light.svg" alt="Stopped moon"></picture> | Small circle that has stopped, with "!" or "×" | Stopped moon: waiting on you (!) or an error (×) |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/unread-messages-waiting-for-that-session-dark.svg"><img src="docs/key/unread-messages-waiting-for-that-session-light.svg" alt="Unread messages"></picture> | Blue badge with a number | Unread messages waiting for that session |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/reply-owed-dark.svg"><img src="docs/key/reply-owed-light.svg" alt="Reply owed"></picture> | Blue dashes beside a line, hooking back to an arrowhead | Reply owed: runs to the session that owes, then hooks back towards the asker |
 
@@ -219,7 +222,6 @@ Colour is the harness. Logo is the model provider.
 | --- | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/message-traffic-dark.svg"><img src="docs/key/message-traffic-light.svg" alt="Message traffic"></picture> | Grey line | Message traffic; thicker is more busy, darker is more recent, arrowhead shows last direction |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/blue-dark.svg"><img src="docs/key/blue-light.svg" alt="Blue line"></picture> | Blue line | Blue: messaging in the last hour |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/spawned-agent-and-its-parent-dark.svg"><img src="docs/key/spawned-agent-and-its-parent-light.svg" alt="Spawned agent"></picture> | Dotted grey line | Spawned agent and its parent |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/shaded-island-dark.svg"><img src="docs/key/shaded-island-light.svg" alt="Shaded island"></picture> | Shaded rounded area | Shaded island: sessions in the same repository |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/pinned-where-you-dropped-it-dark.svg"><img src="docs/key/pinned-where-you-dropped-it-light.svg" alt="Pinned"></picture> | Small dark dot at a circle's top left | Pinned where you dropped it; double-click to release |
 

@@ -20,7 +20,6 @@ window.kaiusapDemo = () => {
     { id: "trade-claude", provider: "claude", project: "trade", state: "reachable", unread: 0, owes: true, name: "API contract" },
     { id: "trade-codex", provider: "codex", project: "trade", state: "stored", unread: 1, reason: "the thread isn't loaded in the Codex daemon", name: "order router" },
     { id: "ops-codex", provider: "codex", project: "ops", state: "reachable", unread: 0, name: "deploy scripts" },
-    { id: "shop-cld-fe/explore", provider: "claude", project: "shop", state: "reachable", spawned: "shop-cld-fe", unread: 0, name: "Explore subagent" },
   ];
   const links = [
     { source: "atlas-cld", target: "relay-cld", count: 6, last: 4, open: null },
@@ -32,7 +31,6 @@ window.kaiusapDemo = () => {
     { source: "trade-codex", target: "trade-claude", count: 5, last: 31, open: "trade-claude" },
     { source: "trade-claude", target: "ops-codex", count: 2, last: 2880, open: null },
     { source: "ops-codex", target: "dns-cld", count: 1, last: 4300, open: null },
-    { source: "shop-cld-fe", target: "shop-cld-fe/explore", count: 1, last: 7, open: null, lineage: true },
   ];
   const subjects = [
     "Review the API contract", "Confirm the error codes", "Schema for /orders", "Re: rate limit headers",
@@ -44,7 +42,6 @@ window.kaiusapDemo = () => {
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (const l of links) {
     l.messages = [];
-    if (l.lineage) continue;
     for (let i = 0; i < l.count; i++) {
       const fwd = rand() > 0.45;
       l.messages.push({
@@ -69,5 +66,48 @@ window.kaiusapDemo = () => {
     { id: "relay-cld", at: 3.4, on: 8, off: 5 },
     { id: "dns-cld", at: 6.7, on: 6, off: 7 },
   ];
-  return { nodes, links, subjects, turns };
+  // Spawned agents, in the shape of their rows in `kaiusap sessions --json`. `from` and `to` are seconds after the page
+  // opened (negative: before it); no `to` means still running. With `again`, one starts anew that many seconds after
+  // it ends, or with `same` the same one is given more work. `end` is how it ended; without it, kaiusap can't say. At most the 10 newest per session, as kaiusap lists them.
+  const agents = [
+    { by: "shop-cld-fe", id: "a1", kind: "Explore", label: "Find the checkout fixtures", from: -70, to: 16, again: 9, end: "completed" },
+    { by: "shop-cld-fe", id: "a2", kind: "general-purpose", label: "Run the checkout tests", from: -190 },
+    { by: "shop-cld-fe/a2", id: "a3", kind: "Explore", label: "Trace the failing assertion", from: -40 },
+    { by: "shop-cld-fe", id: "a4", kind: "Plan", label: "Plan the form refactor", from: -900, to: -610, end: "completed" },
+    { by: "shop-cld-fe", id: "a5", kind: "general-purpose", label: "Upgrade the form library", from: -1500, to: -1380, end: "failed" },
+    { by: "shop-cld-fe", id: "a6", kind: "Explore", label: "Search the old design notes", from: -1700, to: -1640, end: "stopped" },
+    { by: "atlas-cdx", id: "b1", kind: "worker", label: "Build the native hook", from: -300, state: "blocked", waiting_on: ["approval"] },
+    { by: "atlas-cdx", id: "b2", kind: "explorer", label: "Read the hook docs", from: -120, to: 12, again: 8, same: true, end: "completed" },
+    { by: "trade-claude", id: "c1", kind: "general-purpose", label: "Compare the two schemas", from: -420, state: "error" },
+    { by: "trade-claude", id: "c2", kind: "Explore", label: "List the contract's callers", from: -95 },
+    { by: "trade-claude", id: "c3", kind: "general-purpose", label: "Draft the changelog", from: -600, state: "idle" },
+    ...["lexer", "parser", "printer", "errors", "spans", "fixtures", "docs", "fuzzing"].map((w, i) => (
+      { by: "atlas-cld-impl", id: `d${i}`, kind: "general-purpose", label: `Port the ${w} module`, from: -30 - i * 25, ...(i === 2 && { to: 22, again: 14 }) })),
+    { by: "ops-codex", id: "f1", kind: "worker", label: "Split up the deploy checks", from: -200 },
+    { by: "ops-codex/f1", id: "f2", kind: "worker", label: "Restart the staging service", from: -60, state: "blocked", waiting_on: ["approval"] },
+    { by: "relay-cld", id: "e1", kind: "Explore", label: "Survey retry libraries", from: -2400, to: -2160 },
+  ];
+  const spawned = (start, now) => {
+    const at = s => new Date(start + s * 1000).toISOString(), t = (now - start) / 1000, rows = [];
+    for (const a of agents) {
+      const parent = a.by.split("/")[0], provider = nodes.find(n => n.id === parent).provider;
+      const row = (k, from, to) => rows.push({ session_key: `${parent}/${a.id}${k ? "." + k : ""}`, provider, spawned_by: a.by, kind: a.kind, label: a.label,
+        started_at: at(from), ended_at: to != null && to <= t ? at(to) : null,
+        end_status: to != null && to <= t ? a.end || null : null,
+        activity: to != null && to <= t ? null : { state: a.state || "working", waiting_on: a.waiting_on || [] } });
+      if (a.same) { // ends at `to`, works again `again` s later for 20 s, and so on
+        const into = t - a.to, cycle = a.again + 20, at0 = a.to + Math.floor(into / cycle) * cycle;
+        row(0, a.from, into < 0 || into % cycle >= a.again ? null : at0);
+        continue;
+      }
+      row(0, a.from, a.to);
+      if (a.again) for (let k = 1, from = a.to + a.again; from <= t; k++, from += 20 + a.again) row(k, from, from + 20);
+    }
+    const kept = new Map();
+    return rows.sort((x, y) => y.started_at < x.started_at ? -1 : 1).filter(x => {
+      const p = x.session_key.split("/")[0], n = (kept.get(p) || 0) + 1;
+      return kept.set(p, n) && (n <= 10 || !x.ended_at);
+    });
+  };
+  return { nodes, links, subjects, turns, spawned };
 };

@@ -409,7 +409,33 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
 .node .pin { fill: var(--color-text); }
 /* Turn running under reduced motion: three still dots under the name (kaiusap-DS). */
 .node .dots circle { fill: var(--color-text-mid); opacity: 0.7; }
-.node.spawned .label { font-size: 9px; fill: var(--color-text-mid); }
+/* Spawned agents: small moons on their session's orbit. */
+.node .orbit { fill: none; stroke: var(--color-text-dim); stroke-width: 1; stroke-dasharray: 1 4; opacity: 0.7; pointer-events: none; }
+.moon { cursor: pointer; }
+.moon.gone { pointer-events: none; }
+.moon .moon-hit { fill: transparent; }
+.moon .moon-body { stroke: var(--color-surface); stroke-width: 1.5; }
+.moon.wait .moon-body { fill: var(--color-secondary); }
+.moon.error .moon-body { fill: var(--color-danger); }
+.moon.idle .moon-body, .moon.unknown .moon-body { fill: var(--color-surface); }
+.moon.more .moon-body { fill: var(--color-surface); stroke: var(--color-text-dim); stroke-width: 1; }
+.moon.on .moon-body { stroke: var(--color-primary); stroke-width: 2.5; }
+.moon .moon-sign { font-family: var(--font-mono); font-size: 8.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; fill: var(--color-text-on-provider); pointer-events: none; }
+.moon.wait .moon-sign { fill: var(--color-text-on-secondary); }
+.moon.more .moon-sign { fill: var(--color-text); font-weight: 500; }
+.moon .moon-label { display: none; font-family: var(--font-mono); font-size: 10px; dominant-baseline: central; fill: var(--color-text); paint-order: stroke; stroke: var(--color-bg); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+.moon:hover .moon-label { display: block; }
+.moon-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.moon-row { padding-left: calc(var(--deep) * 16px) !important; }
+.moon-row i { display: inline-block; width: 8px; height: 8px; margin: 0 6px 0 1px; border-radius: 50%; background: var(--color-text-mid); }
+.moon-row.wait i { background: var(--color-secondary); box-shadow: 0 0 0 1px var(--color-secondary-dark); }
+.moon-row.error i { background: var(--color-danger); }
+.moon-row.done i, .moon-row.idle i, .moon-row.unknown i { background: none; box-shadow: inset 0 0 0 1px var(--color-text-mid); }
+.moon-row.done.failed i { box-shadow: inset 0 0 0 2px var(--color-danger); }
+.moon-row .moon-kind { color: var(--color-text-mid); font-size: var(--text-2xs); font-family: var(--font-mono); }
+.moon-row .sub { padding-left: 15px; }
+.list li.moon-row.traced { background: var(--color-primary-light); box-shadow: inset 2px 0 0 var(--color-primary); }
+.moon-list .note { margin: 4px 0 2px; }
 .packet { fill: var(--color-primary); pointer-events: none; }
 .dimmed { opacity: 0.18; transition: opacity 0.2s; }
 
@@ -583,7 +609,7 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
         <section>
           <p class="eyebrow">Show</p>
           <label class="check"><input type="checkbox" id="opt-unnamed" checked> Unnamed sessions</label>
-          <label class="check demo-only" hidden><input type="checkbox" id="opt-spawned" checked> Spawned agents</label>
+          <label class="check"><input type="checkbox" id="opt-spawned" checked> Spawned agents</label>
         </section>
         <section class="fine">
           <p class="eyebrow">Scrolling</p>
