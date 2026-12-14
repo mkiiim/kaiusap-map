@@ -431,3 +431,31 @@ class KaiusapVersion(unittest.TestCase):
 
     def test_no_kaiusap(self):
         self.assertIsNone(km.kaiusap_version(None))
+
+
+class Merge(unittest.TestCase):
+    """merge: the map's nodes, from `kaiusap who` and `kaiusap sessions`."""
+
+    WHO = {"handles": [{"handle": "alpha", "provider": "claude", "session_id": "s1", "session_key": "claude:s1",
+                        "cwd": "/work", "name": None, "reachable": True, "detached": False, "why_not": None,
+                        "reason_code": None, "unread": 0}]}
+
+    def row(self, key, **more):
+        return {"handle": None, "provider": "claude", "session_id": key.split(":")[1].split("/")[0],
+                "session_key": key, "cwd": "/work", "name": None, "where": None, **more}
+
+    def sessions(self, **top):
+        return [self.row("claude:s1", handle="alpha", where="tmux", **top), self.row("claude:s2", where="not_in_tmux", **top)]
+
+    def test_spawned_agents_are_not_sessions(self):
+        """Rows as kaiusap 0.6.0 lists them: running, finished, and spawned by another spawned agent."""
+        top = {"spawned_by": None, "kind": None, "ended_at": None}
+        spawned = [self.row("claude:s1/a", spawned_by="claude:s1", kind="Explore", ended_at=None),
+                   self.row("claude:s1/b", spawned_by="claude:s1/a", kind="Explore", ended_at="2026-01-01T00:00:00.000Z"),
+                   self.row("claude:s2/c", spawned_by="claude:s2", kind=None, ended_at=None)]
+        self.assertEqual(km.merge(self.WHO, {"sessions": self.sessions(**top) + spawned}),
+                         km.merge(self.WHO, {"sessions": self.sessions()}))
+
+    def test_rows_without_spawned_by_still_show(self):
+        """An older kaiusap sends no spawned_by."""
+        self.assertEqual([n["id"] for n in km.merge(self.WHO, {"sessions": self.sessions()})], ["alpha", "claude:s2"])
