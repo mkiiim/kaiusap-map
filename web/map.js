@@ -1,6 +1,6 @@
 (() => {
 // ---------- state ----------
-// nodes: {id, provider, project (group key), groupLabel, state, unread, name, reason, waiting, owes, spawned, named, dir, r, ...}
+// nodes: {id, provider, project (group key), groupLabel, state, unread, name, reason, waiting, owes, moons, named, dir, r, ...}
 let nodes = [], links = [], byId = new Map();
 let demo = false, subjects = [], liveMessages = [], seenIds = null;
 // A message picked in a session panel's open conversation, {k: link key, id}: its line is lit on the map while
@@ -21,7 +21,11 @@ let seed = 11;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 function degreeCount(id) { return links.filter(l => (l.source.id ?? l.source) === id || (l.target.id ?? l.target) === id).reduce((a, l) => a + l.count, 0) / 3; }
-function radius(n) { return n.spawned ? 8 : n.named ? 15 + Math.min(8, degreeCount(n.id) * 1.4) : 10; }
+function radius(n) { return n.named ? 15 + Math.min(8, degreeCount(n.id) * 1.4) : 10; }
+// The room a session's moons take beyond its ring, or 0. It's kept for ROOM_FOR ms after its last agent ends, so its
+// name and island don't jump each time one ends and another starts; kaiusap goes on listing agents that ended long ago.
+const ROOM_FOR = 10 * 60000;
+const orbitRoom = n => opts.spawned && n.moons?.some(a => !a.ended_at || kidNeeding(a) || Date.now() - tms(a.ended_at) < ROOM_FOR) ? 13 : 0;
 function groupLabel(p) { return byId.size ? (nodes.find(n => n.project === p)?.groupLabel ?? p) : p; }
 
 // Model makers' marks, keyed by kaiusap's maker names (kaiusap-DS "SESSION MAP — marks", circle fill row),
@@ -52,7 +56,7 @@ const PROVIDERS = {
 // reply (kaiusap's context.model_maker). With no reply yet, an unknown maker, or a maker with no mark here,
 // it wears its harness maker's mark.
 const markOf = d => {
-  if (d.spawned || !d.named) return "";
+  if (!d.named) return "";
   const model = d.context?.model_maker, harness = d.harness_maker || providerOf(d.provider).maker;
   return Object.hasOwn(MARKS, model) ? model : Object.hasOwn(MARKS, harness) ? harness : "";
 };
@@ -243,10 +247,10 @@ let selected = null; // {type:'node'|'link', d}
 
 const sim = d3.forceSimulation()
   .force("link", d3.forceLink().id(d => d.id)
-    .distance(l => l.lineage ? 34 : sameGroup(l) ? 80 : 170)
-    .strength(l => l.lineage ? 0.9 : sameGroup(l) ? 0.35 : 0.06))
-  .force("charge", d3.forceManyBody().strength(d => d.spawned ? -40 : d.named ? -300 : -120))
-  .force("collide", d3.forceCollide(d => d.r + 10))
+    .distance(l => (sameGroup(l) ? 80 : 170) + orbitRoom(l.source) + orbitRoom(l.target))
+    .strength(l => sameGroup(l) ? 0.35 : 0.06))
+  .force("charge", d3.forceManyBody().strength(d => d.named ? -300 : -120))
+  .force("collide", d3.forceCollide(d => d.r + 10 + orbitRoom(d) * 1.6)) // its name sits below the orbit
   .force("group", groupForce(0.12))
   .force("x", d3.forceX(() => W / 2).strength(0.025))
   .force("y", d3.forceY(() => H / 2).strength(0.035))
@@ -267,7 +271,7 @@ function groupForce(k) {
 // "last active" time, so a session's is the newest of its last reply (context.at), its newest message either
 // way, and now while a turn runs or waits. A session that's running (kaiusap reports its activity, or it's in a
 // terminal), owes a reply or has unread mail always shows: those are the ones to act on. A session with no
-// time at all shows only under All; a spawned agent goes with the session that spawned it. A conversation
+// time at all shows only under All. A conversation
 // shows when its newest message is in range or a reply is still owed. Kept in this browser.
 // Each range: its minutes, its words ("in the last …") and its short form, beside the funnel.
 const RANGES = { day: [1440, "24 hours", "24 h"], "3d": [4320, "3 days", "3 d"], week: [10080, "week", "1 wk"], month: [43200, "month", "1 mo"], all: [Infinity, "", ""] };
@@ -285,19 +289,19 @@ function sinceActive(n, talk) {
 }
 let vNodes = [], vLinks = [], vBase = [];
 function visible() {
-  vBase = nodes.filter(n => (opts.spawned || !n.spawned) && (opts.unnamed || n.named || n.holdsMail));
+  vBase = nodes.filter(n => opts.unnamed || n.named || n.holdsMail);
   const lim = RANGES[range][0], talk = new Map();
-  for (const l of links) if (!l.lineage) for (const id of [nid(l.source), nid(l.target)]) talk.set(id, Math.min(talk.get(id) ?? Infinity, l.last));
+  for (const l of links) for (const id of [nid(l.source), nid(l.target)]) talk.set(id, Math.min(talk.get(id) ?? Infinity, l.last));
   const inRange = n => lim === Infinity || keptByTime(n) || sinceActive(n, talk) <= lim;
-  const core = new Set(vBase.filter(n => !n.spawned && inRange(n)).map(n => n.id)), shown = new Set(core);
+  const core = new Set(vBase.filter(inRange).map(n => n.id)), shown = new Set(core);
   // With their direct connections: one step out from the sessions in range, along any conversation however old.
   const near = opts.near && lim !== Infinity, inBase = new Set(vBase.map(n => n.id));
   const touches = l => core.has(nid(l.source)) || core.has(nid(l.target));
-  if (near) for (const l of links) if (!l.lineage && touches(l)) for (const id of [nid(l.source), nid(l.target)]) if (inBase.has(id)) shown.add(id);
-  vNodes = vBase.filter(n => n.spawned ? shown.has(n.spawned) || inRange(n) : shown.has(n.id));
+  if (near) for (const l of links) if (touches(l)) for (const id of [nid(l.source), nid(l.target)]) if (inBase.has(id)) shown.add(id);
+  vNodes = vBase.filter(n => shown.has(n.id));
   const ids = new Set(vNodes.map(n => n.id));
   vLinks = links.filter(l => ids.has(l.source.id ?? l.source) && ids.has(l.target.id ?? l.target)
-    && (l.lineage || l.open || l.last <= lim || (near && touches(l))));
+    && (l.open || l.last <= lim || (near && touches(l))));
 }
 // The panel's choices and count, and the funnel: lit, with the range beside it, while one is set.
 function showRange() {
@@ -346,16 +350,15 @@ function render(alpha = 0.8) {
   visible();
   const lt = lighting();
   linkSel = gLink.selectAll("line.link").data(vLinks, l => key(l)).join("line").attr("class", l => lt?.dimLink(l) ? "link dimmed" : "link")
-    .attr("stroke-width", l => l.lineage ? 1 : widthScale(l.count))
-    .attr("stroke-dasharray", l => l.lineage ? "2 4" : null)
-    .attr("stroke-opacity", l => l.lineage ? 0.6 : fade(l.last))
+    .attr("stroke-width", l => widthScale(l.count))
+    .attr("stroke-opacity", l => fade(l.last))
     // An owed reply's blue dashes carry the colour; its line stays grey so they stand alone.
-    .classed("recent", l => !l.lineage && !l.open && l.last < 60);
+    .classed("recent", l => !l.open && l.last < 60);
   // Where the last message went: the line with an open arrowhead at the recipient's end, in place of the plain line.
   headSel = gLink.selectAll("path.link-head").data(vLinks.filter(l => lastTo(l)), l => key(l)).join("path").attr("class", l => lt?.dimLink(l) ? "link-head dimmed" : "link-head")
     .attr("fill-opacity", l => fade(l.last))
     .classed("recent", l => !l.open && l.last < 60);
-  hitSel = gLink.selectAll("line.link-hit").data(vLinks.filter(l => !l.lineage), l => key(l)).join("line").attr("class", "link-hit")
+  hitSel = gLink.selectAll("line.link-hit").data(vLinks, l => key(l)).join("line").attr("class", "link-hit")
     .on("click", (e, l) => { e.stopPropagation(); select({ type: "link", d: l }); });
   // Owes a reply (kaiusap-DS): one hook per owing end of a line. Blue dashes run from the asker toward the
   // session that owes and turn just past its ring; the reply still owed arcs back toward the asker as dashes that
@@ -378,6 +381,7 @@ function render(alpha = 0.8) {
     g.append("circle").attr("class", "body");
     g.append("g").attr("class", "glyph");
     g.append("text").attr("class", "label");
+    g.append("g").attr("class", "moons");
     g.append("g").attr("class", "badge");
     // A turn running (kaiusap activity "working") under reduced motion: three still dots under the name; layDots()
     // sets them and the ring. Its title says so too, so the state never rests on motion alone.
@@ -404,7 +408,8 @@ function render(alpha = 0.8) {
       })
       .on("keydown", (e, d) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select({ type: "node", d }); } })
       // During a drag the fading stays on the dragged session (drag()), so a quick drag can't blink it.
-      .on("mouseenter", (e, d) => { if (!held) highlight(d); }).on("mouseleave", () => { if (!held) highlight(null); });
+      .on("mouseenter", (e, d) => { d.moonHold = true; if (!held) highlight(d); })
+      .on("mouseleave", (e, d) => { d.moonHold = false; if (!held) highlight(null); });
     return g;
   });
   updateNodes();
@@ -423,7 +428,6 @@ function render(alpha = 0.8) {
 function key(l) { return (l.source.id ?? l.source) + ">" + (l.target.id ?? l.target); }
 
 function label(d) {
-  if (d.spawned) return "explore";
   if (d.named) return d.id;
   const last = (d.formerly || []).reduce((a, f) => (!a || tms(f.at) >= tms(a.at) ? f : a), null);
   return d.name || last?.handle || (d.session_id || "").slice(0, 8) || "(no handle)";
@@ -438,7 +442,7 @@ function layDots() {
   nodeSel.select(".dots").each(function (d) {
     const on = d.activity?.state === "working" && still, g = d3.select(this).attr("display", on ? null : "none");
     if (!on) return;
-    g.selectAll("circle").data([-6, 0, 6]).join("circle").attr("r", 2).attr("cx", x => x).attr("cy", d.r + 25);
+    g.selectAll("circle").data([-6, 0, 6]).join("circle").attr("r", 2).attr("cx", x => x).attr("cy", d.r + 25 + orbitRoom(d));
   });
   wakeWaves(); // a turn may have started
 }
@@ -905,8 +909,8 @@ showWaveOpt();
 function updateNodes() {
   showPinControls();
   const lt = lighting();
-  nodeSel.attr("class", d => `node ${lt && !lt.near.has(d.id) ? "dimmed" : ""} ${d.spawned ? "spawned" : ""} ${d.named ? "" : "unnamed"} ${d.state === "stored" ? "off" : ""} ${d.released ? "released" : ""} ${selected?.type === "node" && selected.d === d ? "selected" : ""} ${picked.has(d) ? "picked" : ""}`)
-    .attr("aria-label", d => `${label(d)}, ${d.provider}, ${statusText(d)}${runningText(d) ? ", running " + runningText(d) : ""}`);
+  nodeSel.attr("class", d => `node ${lt && !lt.near.has(d.id) ? "dimmed" : ""} ${d.named ? "" : "unnamed"} ${d.state === "stored" ? "off" : ""} ${d.released ? "released" : ""} ${selected?.type === "node" && selected.d === d ? "selected" : ""} ${picked.has(d) ? "picked" : ""}`)
+    .attr("aria-label", d => `${label(d)}, ${d.provider}, ${statusText(d)}${runningText(d) ? ", running " + runningText(d) : ""}${moonsShown(d).on.length ? `, ${moonsShown(d).on.length + moonsShown(d).more} spawned agents under way` : ""}`);
   nodeSel.select(".body").attr("r", d => d.r).attr("fill", d => css(providerOf(d.provider).fill));
   nodeSel.select(".ring").attr("r", d => d.r + 4).attr("class", d => `ring ${d.state}`);
   nodeSel.select(".pick").attr("r", d => d.r * 2 + 10)
@@ -918,7 +922,8 @@ function updateNodes() {
     this.dataset.mark = want;
     this.innerHTML = want ? markSvg(m, d.r * 2 * 0.55) : "";
   });
-  nodeSel.select(".label").attr("y", d => d.r + 17).text(label);
+  nodeSel.select(".label").attr("y", d => d.r + 17 + orbitRoom(d)).text(label);
+  drawMoons();
   layDots();
   nodeSel.select(".pin").attr("cx", d => -d.r * 0.7).attr("cy", d => -d.r * 0.7).attr("display", d => d.pinned ? null : "none");
   nodeSel.select(".badge").each(function (d) {
@@ -938,7 +943,7 @@ function updateNodes() {
 function hullPoints(members) {
   const pts = [];
   for (const d of members) for (let a = 0; a < 8; a++) {
-    const t = a / 8 * Math.PI * 2, r = d.r + 22;
+    const t = a / 8 * Math.PI * 2, r = d.r + 22 + orbitRoom(d);
     pts.push([d.x + Math.cos(t) * r, d.y + Math.sin(t) * r]);
   }
   return d3.polygonHull(pts);
@@ -1010,9 +1015,9 @@ function hook(a, b) {
     arrow: `${f(T[0])},${f(T[1])} ${f(E[0] + m[0] * HOOK.half)},${f(E[1] + m[1] * HOOK.half)} ${f(E[0] - m[0] * HOOK.half)},${f(E[1] - m[1] * HOOK.half)}`,
   };
 }
-// The session the line's newest message went to, or null (a spawned agent's line carries none).
+// The session the line's newest message went to, or null.
 function lastTo(l) {
-  if (l.lineage || !l.messages?.length) return null;
+  if (!l.messages?.length) return null;
   const m = l.messages.reduce((a, b) => (b.ago <= a.ago ? b : a)), id = m.toNode ?? m.to;
   return id === nid(l.source) ? l.source : id === nid(l.target) ? l.target : null;
 }
@@ -1101,6 +1106,162 @@ function animateOwed(now) {
   if (owed && !stillMotion.matches) wakeOwed();
 }
 stillMotion.addEventListener("change", wakeOwed);
+
+// ---------- moons: spawned agents ----------
+// An agent a session spawned is drawn as a small moon on that session's orbit, never as a session of its own. The
+// rows are kaiusap's (0.6.0 on), as the server passes them: { session_key, provider, spawned_by, kind, label,
+// started_at, ended_at (null while it runs, and again if it's given more work), end_status ("completed", "failed",
+// "stopped", or null: not known), activity }. Any of them but the first three can be null.
+// A moon that moves is running. One waiting on you, or with an error, stops where it is and takes that state's colour
+// and sign, and the others pass behind it. An idle one, or one whose state isn't known, stops too, as an outline. One
+// that ends fades out; the session's panel still lists it. A moon whose own agent needs you shows that agent's sign.
+// Past MOONS.most, a "+n" bead stands for the rest. Only a session's own agents (level 1) have moons; an agent's
+// agents (level 2 on) are in the panel, under it. Orbits hold still under the pointer, so a moon can be read and
+// clicked, and always under reduced motion. The loop runs only while a moon moves, and the browser stops it while the
+// tab is hidden.
+const MOONS = { most: 6, r: 4.5, sign: 6, turn: 14, apart: 0.55 }; // turn: seconds for one orbit; apart: radians between stopped moons
+const moonAt = new Map(); // where each moon is on its orbit, by key, in radians
+let moonPick = null;      // the spawned agent picked on the map or in the panel, by key
+const moonStop = a => a.activity?.state === "error" ? "error" : waitingOn(a).length || a.activity?.state === "blocked" ? "wait" : !a.activity ? "unknown" : a.activity.state === "idle" ? "idle" : "";
+// The first of an agent's own agents, at any level below it, that needs you: waiting first, then an error.
+const kidNeeding = a => {
+  const all = as => as.flatMap(k => [k, ...all(k.kids)]), live = all(a.kids).filter(k => !k.ended_at);
+  return live.find(k => moonStop(k) === "wait") || live.find(k => moonStop(k) === "error") || null;
+};
+// How its moon looks: its own state when that needs you, else that of an agent below it that does, which has no moon.
+const moonLook = a => { const own = moonStop(a), kid = own === "wait" || own === "error" ? null : kidNeeding(a); return kid ? moonStop(kid) : own; };
+const moonNeeds = a => ["error", "wait"].includes(moonLook(a));
+// What an agent that hasn't ended is doing, in words.
+const moonDoing = a => ({ error: "error", idle: "idle", unknown: "state not known", wait: `waiting on ${waitingOn(a).map(w => WAIT[w] || w).join(" and ") || "you"}` }[moonStop(a)] || "running");
+const moonEnded = a => ({ failed: "failed", stopped: "stopped" }[a.end_status] || (a.end_status === "completed" ? "finished" : "ended"));
+const waitingOn = a => a.activity?.waiting_on || [];
+const runningKids = a => a.kids.filter(k => !k.ended_at).length;
+// Attach the flat rows to these sessions, each at the top of its spawned_by chain, newest first, unknown start times
+// last. A row whose parent isn't on the map isn't drawn.
+function attachMoons(ns, rows) {
+  const all = new Map(rows.map(a => [a.session_key, { ...a, kids: [] }]));
+  const tops = new Map(ns.map(n => [n.session_key || n.id, n]));
+  for (const n of ns) n.moons = [];
+  const newest = [...all.values()].sort((a, b) => (tms(b.started_at) || 0) - (tms(a.started_at) || 0));
+  for (const a of newest) (tops.get(a.spawned_by)?.moons || all.get(a.spawned_by)?.kids)?.push(a);
+  for (const id of moonAt.keys()) if (!all.has(id) && !id.endsWith("+more")) moonAt.delete(id);
+}
+// Those on the orbit: the running ones, with any that need you first, so the cap never hides one.
+function moonsShown(d) {
+  if (!opts.spawned || !d.moons) return { on: [], more: 0 };
+  const live = d.moons.filter(a => !a.ended_at || kidNeeding(a)).sort((a, b) => moonNeeds(b) - moonNeeds(a));
+  return { on: live.slice(0, MOONS.most), more: Math.max(0, live.length - MOONS.most) };
+}
+const orbitOf = d => d.r + 14;
+function moonText(a) {
+  const kids = runningKids(a), need = moonNeeds(a) && moonLook(a) !== moonStop(a) ? kidNeeding(a) : null;
+  return `${a.label || a.kind || "Spawned agent"}: ${a.ended_at ? moonEnded(a) : moonDoing(a)}${need ? `; its agent "${need.label || need.kind || "unnamed"}": ${moonDoing(need)}` : kids ? `, with ${kids} of its own` : ""}`;
+}
+function drawMoons() {
+  nodeSel.select(".moons").each(function (d) {
+    const { on, more } = moonsShown(d), g = d3.select(this);
+    g.selectAll("circle.orbit").data(on.length ? [d] : []).join("circle").attr("class", "orbit").attr("r", orbitOf(d));
+    // Stopped moons come last, so they're drawn over the moving ones. The order is set here, not by moving drawn moons:
+    // a redraw falls between a press and its click, and a moon moved then would lose the click.
+    const halted = m => !!m.a && !!moonLook(m.a);
+    const items = on.map(a => ({ id: a.session_key, a })).concat(more ? [{ id: `${d.id}+more`, more }] : []).sort((a, b) => halted(a) - halted(b));
+    const sel = g.selectAll("g.moon:not(.gone)").data(items, m => m.id).join(e => {
+      const m = e.append("g").attr("class", "moon");
+      m.append("circle").attr("class", "moon-hit").attr("r", 11);
+      m.append("circle").attr("class", "moon-body");
+      m.append("text").attr("class", "moon-sign");
+      m.append("text").attr("class", "moon-label");
+      m.on("click.moon", (ev, x) => {
+        if (ev.metaKey || ev.ctrlKey || pressed) return; // those still pick the session
+        ev.stopPropagation();
+        pickMoon(d, x.a?.session_key || null);
+      });
+      return m;
+    }, u => u, x => x.classed("gone", true).transition().duration(stillMotion.matches ? 0 : 900).style("opacity", 0).remove());
+    sel.each(function (m) {
+      const s = d3.select(this), stop = m.a ? moonLook(m.a) : "";
+      const sign = m.more ? `+${m.more}` : stop === "wait" ? "!" : stop === "error" ? "×" : "";
+      s.attr("class", `moon ${stop} ${m.more ? "more" : ""} ${m.a && moonPick === m.id ? "on" : ""}`);
+      s.select(".moon-body").attr("r", m.more ? 7.5 : sign ? MOONS.sign : MOONS.r)
+        .style("fill", m.more || stop ? null : css(providerOf(m.a.provider || d.provider).fill))
+        .style("stroke", (stop === "idle" || stop === "unknown") && moonPick !== m.id ? css(providerOf(m.a.provider || d.provider).fill) : null);
+      s.select(".moon-sign").text(sign);
+      s.select(".moon-label").text(m.more ? `${m.more} more under way` : moonText(m.a));
+    });
+    d.moonItems = items;
+  });
+  placeMoons(0);
+  wakeMoons();
+}
+let moonFrame = 0, moonLast = 0;
+function wakeMoons() { if (!moonFrame && !stillMotion.matches) { moonLast = 0; moonFrame = requestAnimationFrame(moonTick); } }
+function moonTick(now) {
+  moonFrame = 0;
+  const dt = moonLast ? Math.min(0.1, (now - moonLast) / 1000) : 0;
+  moonLast = now;
+  if (placeMoons(dt) && !stillMotion.matches) moonFrame = requestAnimationFrame(moonTick);
+}
+// Move each orbit on by dt seconds. Moving moons keep evenly apart, easing to their new places as others come and go;
+// a stopped one keeps its place, unless another stopped one or the session's badges are already there. Returns whether any moon moves.
+function placeMoons(dt) {
+  let moving = false;
+  nodeSel?.each(function (d) {
+    const items = d.moonItems;
+    if (!items?.length) return;
+    const go = items.filter(m => m.more || !moonLook(m.a)), halt = items.filter(m => m.a && moonLook(m.a));
+    if (go.length) moving = true;
+    const full = Math.PI * 2, round = x => ((x + Math.PI) % full + full) % full - Math.PI;
+    if (d.moonTurn == null) d.moonTurn = d3.sum(d.id, c => c.charCodeAt(0)) % 63 / 10; // so orbits aren't all in step
+    if (!d.moonHold && !stillMotion.matches) d.moonTurn = (d.moonTurn + dt * full / MOONS.turn) % full;
+    const kept = d.moonHold && items.every(m => moonAt.has(m.id)); // held: no moon changes place
+    if (!kept) go.forEach((m, i) => {
+      const want = d.moonTurn + i * full / go.length, at = moonAt.get(m.id);
+      moonAt.set(m.id, at == null || stillMotion.matches ? want : at + round(want - at) * Math.min(1, dt * 4));
+    });
+    const taken = stillMotion.matches ? go.map(m => moonAt.get(m.id)) : [];
+    // The session's own badges sit up and to the right; a stopped moon beside them would read as one more.
+    const badge = d.unread || d.waiting ? -Math.PI / 4 : null, near = at => badge != null && Math.abs(round(badge - at)) < 1;
+    if (!kept) for (const m of halt) {
+      let at = moonAt.get(m.id) ?? -Math.PI * 0.75;
+      for (let i = 0; i < 12 && (near(at) || taken.some(t => Math.abs(round(t - at)) < MOONS.apart)); i++) at += MOONS.apart;
+      moonAt.set(m.id, at); taken.push(at);
+    }
+    const R = orbitOf(d);
+    d3.select(this).select(".moons").selectAll("g.moon:not(.gone)").each(function (m) {
+      const a = moonAt.get(m.id), x = Math.cos(a) * R, y = Math.sin(a) * R, left = x < 0;
+      this.setAttribute("transform", `translate(${x.toFixed(2)},${y.toFixed(2)})`);
+      // Its name, shown under the pointer, reads outward from the session.
+      const t = this.querySelector(".moon-label");
+      t.setAttribute("x", left ? -12 : 12); t.style.textAnchor = left ? "end" : "start";
+    });
+  });
+  return moving;
+}
+stillMotion.addEventListener("change", () => { placeMoons(0); wakeMoons(); });
+// A picked moon selects its session, with its row marked in the panel; the "+n" bead opens the list.
+function pickMoon(d, id) {
+  if (picked.size) setPicked(new Set(), false);
+  select({ type: "node", d });
+  moonPick = id;
+  select(selected);
+  panel.querySelector(id ? `[data-moon="${CSS.escape(id)}"]` : ".moon-list")?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+}
+// A session's spawned agents in its panel: the running ones, then the finished ones, each with its own agents under it.
+const span = ms => { const m = ms / 60000; return m < 1 ? `${Math.max(1, Math.round(ms / 1000))} s` : m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`; };
+function moonList(d) {
+  if (!opts.spawned || !d.moons?.length) return "";
+  const now = Date.now(), done = a => !!a.ended_at, flat = (as, deep = 0) => as.flatMap(a => [{ a, deep }, ...flat(a.kids, deep + 1)]);
+  const rows = flat([...d.moons].sort((a, b) => done(a) - done(b)));
+  const num = { run: 0, wait: 0, error: 0, idle: 0, unknown: 0, over: 0 };
+  for (const { a } of rows) num[done(a) ? "over" : moonStop(a) || "run"]++;
+  return `<div class="moon-list"><div class="eyebrow">Spawned agents</div><p class="note">${[num.run && `${num.run} running`, num.wait && `${num.wait} waiting on you`, num.error && `${num.error} with an error`, num.idle && `${num.idle} idle`, num.unknown && `${num.unknown} in a state not known`, num.over && `${num.over} ended`].filter(Boolean).join(", ")}</p>
+    <ul class="list">${rows.map(({ a, deep }) => {
+      const stop = done(a) ? "" : moonStop(a), began = tms(a.started_at);
+      const state = done(a) ? `${moonEnded(a)} ${ago((now - tms(a.ended_at)) / 60000)}${began ? `, ran ${span(tms(a.ended_at) - began)}` : ""}`
+        : `${moonDoing(a)}${began ? `, started ${ago((now - began) / 60000)}` : ""}`;
+      return `<li class="moon-row ${done(a) ? `done ${moonEnded(a)}` : stop} ${moonPick === a.session_key ? "traced" : ""}" data-moon="${esc(a.session_key)}" style="--deep:${deep}"><span><i aria-hidden="true"></i>${esc(a.label || "Spawned agent")}</span><span class="moon-kind">${esc(a.kind || "")}</span><span class="sub">${esc(state)}</span></li>`;
+    }).join("")}</ul></div>`;
+}
 
 // Dragging a picked session moves every picked session, keeping their spacing; each is pinned where it lands.
 function togglePick(d) { const p = basePick(); p.has(d) ? p.delete(d) : p.add(d); setPicked(p); }
@@ -1196,8 +1357,9 @@ function ghost(h, sessionKey) {
     session_key: null, project: "(released)", groupLabel: "released handles", named: true, released: true,
     state: "stored", reason: "released; no longer a handle", unread: 0, dir: null };
 }
-function buildLive(rawNodes, msgs) {
+function buildLive(rawNodes, msgs, spawned) {
   const ns = rawNodes.map(fromLive);
+  attachMoons(ns, spawned);
   const ids = new Set(ns.map(n => n.id));
   const now = Date.now(), pairs = new Map();
   const bySession = new Map(ns.filter(n => n.session_key).map(n => [n.session_key, n]));
@@ -1269,7 +1431,7 @@ function applyNodes(incoming, newLinks = []) {
   nodes = incoming.map(n => {
     const prev = old.get(n.id);
     if (!prev) return n;
-    for (const k of Object.keys(prev)) if (!(k in n) && !["x", "y", "vx", "vy", "fx", "fy", "pinned", "index"].includes(k)) delete prev[k];
+    for (const k of Object.keys(prev)) if (!(k in n) && !["x", "y", "vx", "vy", "fx", "fy", "pinned", "index", "moonTurn", "moonHold"].includes(k)) delete prev[k];
     return Object.assign(prev, n);
   });
   byId = new Map(nodes.map(n => [n.id, n]));
@@ -1451,7 +1613,6 @@ function whereText(d) {
   return h ? `in ${h.name || "an app"}` : WHERE[d.where];
 }
 function statusText(d) {
-  if (d.spawned) return `spawned agent of ${d.spawned}; can look, not send`;
   if (d.released) return "released; no longer a handle, past messages only";
   if (d.holdsMail) return "no handle; not running; holds open messages";
   const act = activityText(d);
@@ -1491,7 +1652,7 @@ const selKey = s => !s ? "" : s.type === "node" ? `node:${s.d.id}` : s.type === 
 let fromDock = false;
 function select(s, from = null) {
   const same = shown !== null && selKey(s) === shown;
-  if (!same) { focusMsg.clear(); backTo = from; traced = null; }
+  if (!same) { focusMsg.clear(); backTo = from; traced = null; moonPick = null; }
   if (!same && shown !== null && !fromDock) setMachine(!s);
   const top = panel.scrollTop;
   selected = s;
@@ -1511,12 +1672,12 @@ function select(s, from = null) {
 // The sessions behind each summary card, in the order a click on the card visits them: unread by most
 // mail, owed by the longest-waiting request, the others by handle.
 function statSessions(kind) {
-  const named = nodes.filter(n => n.named && !n.spawned && !n.released), byId = (a, b) => d3.ascending(a.id, b.id);
+  const named = nodes.filter(n => n.named && !n.released), byId = (a, b) => d3.ascending(a.id, b.id);
   const owedSince = n => d3.min(links.filter(l => l.open === n.id), l => l.openAt || 0);
   const list = kind === "reach" ? named.filter(n => n.state !== "stored").sort(byId)
     : kind === "unread" ? named.filter(n => n.unread).sort((a, b) => b.unread - a.unread || byId(a, b))
     : kind === "owed" ? nodes.filter(n => n.owes).sort((a, b) => owedSince(a) - owedSince(b) || byId(a, b))
-    : kind === "unnamed" ? nodes.filter(n => !n.named && !n.spawned).sort(byId) : [];
+    : kind === "unnamed" ? nodes.filter(n => !n.named).sort(byId) : [];
   return list.filter(n => vNodes.includes(n));
 }
 // ---------- disclosure motion ----------
@@ -1605,8 +1766,8 @@ document.addEventListener("click", e => {
   fromDock = false;
 });
 function summary() {
-  const named = nodes.filter(n => n.named && !n.spawned && !n.released);
-  const unnamed = nodes.filter(n => !n.named && !n.spawned);
+  const named = nodes.filter(n => n.named && !n.released);
+  const unnamed = nodes.filter(n => !n.named);
   // The repositories those named sessions are in: the title counts nothing else.
   const groups = new Set(named.map(n => n.project));
   const reach = named.filter(n => n.state !== "stored").length;
@@ -1690,13 +1851,14 @@ function renderLegend() {
     `
       ${swatch(`<circle r="7" fill="${css("--color-secondary")}"/><text x="0" y="3.5" font-size="9" fill="${css("--color-text-on-secondary")}" text-anchor="middle">!</text>`)}<span>Turn waiting on your approval or input</span>
       ${swatch(`<circle r="5" fill="${css("--color-provider-claude")}"/><circle class="lg-wring" r="6.5" fill="none" stroke="${css("--color-text-mid")}" stroke-width="2"/><g class="lg-still" opacity="0.7">${[-5, 0, 5].map(x => `<circle cx="${x}" cy="9.5" r="1.5" fill="${css("--color-text-mid")}"/>`).join("")}</g>`)}<span>Turn running</span>
+      ${swatch(SWATCH.moon())}<span>Spawned agent: a moon of its session, moving while it runs</span>
+      ${swatch(SWATCH.moon("wait"))}<span>Stopped moon: waiting on you (!) or an error (×)</span>
       ${swatch(SWATCH.unread("2"))}<span>Unread messages waiting for that session</span>
       ${swatchWide(SWATCH.owed())}<span>Reply owed: runs to the session that owes, then hooks back towards the asker</span>
 `,
     `
       ${swatch(`<path d="M-10 2L5.04 2L2.36 4.23A1 1 0 0 0 3.64 5.77L9.64 0.77A1 1 0 0 0 9.64 -0.77L3.64 -5.77A1 1 0 0 0 2.36 -4.23L5.04 -2L-10 -2Z" fill="${css("--color-text-dim")}" fill-opacity="0.85"/>`)}<span>Message traffic; thicker is more busy, darker is more recent, arrowhead shows last direction</span>
       ${swatch(`<line x1="-10" x2="10" stroke="${css("--color-primary")}" stroke-width="3" stroke-opacity="0.85"/>`)}<span>Blue: messaging in the last hour</span>
-      ${swatch(`<line x1="-10" x2="10" stroke="${css("--color-text-dim")}" stroke-dasharray="2 3"/>`)}<span>Spawned agent and its parent</span>
       ${swatch(`<rect x="-10" y="-7" width="20" height="14" rx="7" fill="${css("--color-surface-sunken")}" stroke="${css("--color-border")}"/>`)}<span>Shaded island: sessions in the same repository</span>
       ${swatch(`<circle r="8" fill="${css("--color-provider-codex")}"/><circle cx="-5.6" cy="-5.6" r="2.6" fill="${css("--color-text")}"/>`)}<span>Pinned where you dropped it; double-click to release</span>
 `].map(g => `<div class="legend">${g}</div>`).join("");
@@ -1725,6 +1887,9 @@ panel.addEventListener("click", e => {
 });
 // Legend marks drawn from code. Functions, so the colours follow the theme each time they're drawn.
 const SWATCH = {
+  moon: stop => `<circle r="4.5" fill="${css("--color-provider-claude")}"/><circle r="8" fill="none" stroke="${css("--color-text-dim")}" stroke-width="1" stroke-dasharray="1 3"/>${stop
+    ? `<circle cx="5" cy="-5" r="5" fill="${css("--color-secondary")}"/><text x="5" y="-2" font-size="8" text-anchor="middle" fill="${css("--color-text-on-secondary")}">!</text>`
+    : `<circle cx="5.7" cy="-5.7" r="3.2" fill="${css("--color-provider-claude")}"/>`}`,
   reach: () => `<circle r="9" fill="none" stroke="${css("--color-success")}" stroke-width="2.5"/>`,
   unread: (n = "") => `<circle r="7.5" fill="${css("--color-primary")}"/><text x="0" y="3.5" font-size="9" fill="${css("--color-text-on-primary")}" text-anchor="middle">${n}</text>`,
   // Twice as wide as the other swatches, with fine dashes, so the hook reads at Key size: dashes run from the asker
@@ -1996,7 +2161,7 @@ function contextRow(d) {
   return `<dt>Context</dt><dd title="The provider doesn't report this session's context limit, so there's no meter.">${ktok(c.used)} tokens<span class="ctx-sub">${sub}</span></dd>`;
 }
 function sessionPanel(d) {
-  const mine = links.filter(l => !l.lineage && (l.source === d || l.target === d)).sort((a, b) => order === "newest" ? a.last - b.last : b.last - a.last);
+  const mine = links.filter(l => l.source === d || l.target === d).sort((a, b) => order === "newest" ? a.last - b.last : b.last - a.last);
   const panes = d.tmux_panes || [];
   // An attached tmux session has a window already: the terminal button replaces the attach command.
   // Outside tmux the server looks for the session's title in Ghostty; a Codex thread kaiusap can't place
@@ -2004,7 +2169,7 @@ function sessionPanel(d) {
   const fwd = bringForward(d);
   const back = getBack(d);
   panel.innerHTML = `
-    <div class="panel-head session-head"><div class="eyebrow">${d.spawned ? "Spawned agent" : `${providerOf(d.provider).name} session`}</div>
+    <div class="panel-head session-head"><div class="eyebrow">${providerOf(d.provider).name} session</div>
       <h2 class="with-mark">${titleBadge(d)}<span>${esc(label(d))}</span></h2>
     <div class="pill-row">${pill(d)}${fwd ? `<button type="button" class="icon" data-focus="${esc(d.id)}" ${fwd.off
         ? `aria-disabled="true" aria-label="${fwd.text}: unavailable. ${esc(fwd.off)}" title="${esc(fwd.off)}"`
@@ -2026,6 +2191,7 @@ function sessionPanel(d) {
       ${d.session_key ? `<dt>Session</dt><dd>${esc(d.session_key)}</dd>` : ""}
       ${d.owes ? `<dt>Owes</dt><dd>a reply to ${esc(links.find(l => l.open === d.id) ? other(links.find(l => l.open === d.id), d.id).id : "")}</dd>` : ""}
     </dl>
+    ${moonList(d)}
     ${mine.length ? `<div><div class="row"><div class="eyebrow">Conversations</div>${orderControl()}</div><ul class="list">${mine.map(l => {
       const p = other(l, d.id), k = key(l), open = openConv === k;
       return `<li class="conv"><button type="button" class="peer conv-toggle" data-conv="${esc(k)}" aria-expanded="${open}">${esc(p.id)}</button><span>${l.count} msgs</span>${rowAct(p)}<span class="sub">last ${ago(l.last)}${l.open ? " · reply owed by " + esc(l.open) : ""}</span>${open ? `<ul class="list thread-list">${threadItems(l)}</ul>` : ""}</li>`;
@@ -2148,7 +2314,7 @@ function linkPanel(l) {
 // ---------- example mail (demo only) ----------
 const packets = [];
 document.getElementById("btn-mail").addEventListener("click", () => {
-  const pool = vLinks.filter(l => !l.lineage);
+  const pool = vLinks;
   if (!pool.length) return;
   const l = pool[Math.floor(Math.random() * pool.length)];
   const fwd = Math.random() > 0.5;
@@ -2176,7 +2342,7 @@ d3.timer(() => {
 // ---------- controls ----------
 try { if (localStorage.getItem("show-unnamed") === "0") { opts.unnamed = false; document.getElementById("opt-unnamed").checked = false; } } catch (e) {}
 document.getElementById("opt-unnamed").addEventListener("change", e => { opts.unnamed = e.target.checked; try { localStorage.setItem("show-unnamed", opts.unnamed ? "1" : "0"); } catch (err) {} render(); });
-document.getElementById("opt-spawned").addEventListener("change", e => { opts.spawned = e.target.checked; render(); });
+document.getElementById("opt-spawned").addEventListener("change", e => { opts.spawned = e.target.checked; render(); select(selected); });
 document.querySelectorAll("#range [data-range]").forEach(b => b.addEventListener("click", () => setRange(b.dataset.range)));
 const nearEl = document.getElementById("opt-near");
 try { if (localStorage.getItem("range-near") === "1") nearEl.checked = opts.near = true; } catch (e) {}
@@ -2289,7 +2455,7 @@ function searchCandidates() {
   }
   for (const g of groups.values()) { g.sub = `${g.members.length} session${g.members.length === 1 ? "" : "s"} · ${g.sub}`; out.push(g); }
   // Every message on a line, by its subject and the start of its text (the preview, all the map has).
-  for (const l of links) if (!l.lineage) for (const m of l.messages || [])
+  for (const l of links) for (const m of l.messages || [])
     out.push({ kind: "message", l, m, name: m.subject || "(no subject)", text: m.preview || "", sub: `${m.from} → ${m.to} · ${ago(m.ago)}` });
   return out;
 }
@@ -2843,7 +3009,19 @@ function enterDemo() {
   subjects = d.subjects;
   lastUpdate = Date.now();
   layout = loadLayout(); restoreZoom();
+  const spawnStart = Date.now();
+  let spawnedWas = "";
   applyNodes(d.nodes, d.links);
+  const spawnTick = () => {
+    const rows = d.spawned(spawnStart, Date.now()), now = JSON.stringify(rows);
+    if (now === spawnedWas) return;
+    spawnedWas = now;
+    const room = nodes.map(orbitRoom).join();
+    attachMoons(nodes, rows);
+    if (nodes.map(orbitRoom).join() !== room) render(0.1); else updateNodes();
+    if (selected?.type === "node") select(selected);
+  };
+  spawnTick();
   // The example turns (demo.js): a session's activity is "working" for `on` seconds, then "idle" for `off`, repeating.
   const t0 = performance.now();
   const turnTick = () => {
@@ -2856,6 +3034,7 @@ function enterDemo() {
       if (n.activity?.state !== state) { n.activity = { state }; moved = true; }
     }
     if (moved) updateNodes();
+    spawnTick();
   };
   turnTick(); clearInterval(demoTurns); demoTurns = setInterval(turnTick, 250);
 }
@@ -2904,7 +3083,7 @@ function onState(s) {
   showBanner(warn);
   setConn(s.error ? "error" : "live", s.error ? "kaiusap error" : "live");
   liveMessages = s.messages || [];
-  const { ns, ls } = buildLive(s.nodes || [], liveMessages);
+  const { ns, ls } = buildLive(s.nodes || [], liveMessages, s.spawned || []);
   applyNodes(ns, ls);
   // A message new since the last update travels along its line.
   const ids = new Set(liveMessages.map(m => m.id));
@@ -2915,8 +3094,8 @@ function onState(s) {
   }
   seenIds = ids;
 }
-// Once a minute, so lines fade and sessions leave the Last active range as they age.
-setInterval(() => { if (demo || (!links.length && range === "all")) return; refreshAges(); render(0); select(selected); }, 60000);
+// Once a minute, so lines fade, agents' times stay true and sessions leave the Last active range as they age.
+setInterval(() => { if (demo || (!links.length && range === "all" && !nodes.some(n => n.moons?.length))) return; refreshAges(); render(0); select(selected); }, 60000);
 
 // Connect only while the tab is visible; the server polls only while a page is connected.
 let es = null;
