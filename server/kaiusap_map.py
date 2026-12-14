@@ -231,7 +231,7 @@ def merge(who, sessions):
             "harness_maker": None, "harness_version": None, "activity": None, "formerly": None, "hosts": [],
         }
     for s in sessions.get("sessions", []):
-        # An agent a session spawned has a row of its own from kaiusap 0.6.0; it isn't a session.
+        # An agent a session spawned has a row of its own from kaiusap 0.6.0; it isn't a session (spawned_agents).
         if s.get("spawned_by"):
             continue
         key = s.get("handle") or s["session_key"]
@@ -270,6 +270,20 @@ def merge(who, sessions):
     return out
 
 
+def spawned_agents(sessions):
+    """The agents that sessions spawned, as kaiusap lists them from 0.6.0: the fields the page draws. Without the
+    time each activity was read, which changes at every poll."""
+    out = []
+    for s in sessions.get("sessions", []):
+        if not s.get("spawned_by"):
+            continue
+        row = {k: s.get(k) for k in ("session_key", "provider", "spawned_by", "kind", "label", "started_at", "ended_at", "end_status")}
+        act = s.get("activity")
+        row["activity"] = act and {"state": act.get("state"), "waiting_on": act.get("waiting_on") or []}
+        out.append(row)
+    return out
+
+
 class Hub:
     """Latest state plus a version counter; clients wait on the condition."""
 
@@ -279,6 +293,7 @@ class Hub:
         self.version = 0
         self.clients = 0
         self.nodes = []
+        self.spawned = []    # the agents those sessions spawned
         self.error = None
         self.warnings = []
         self.updated = None
@@ -296,6 +311,7 @@ class Hub:
             "schema": 1, "demo": self.demo, "updated": self.updated, "host": HOST,
             "version": __version__, "build": BUILD, "kaiusap": self.kaiusap,
             "error": self.error, "warnings": self.warnings, "nodes": self.nodes,
+            "spawned": self.spawned,
             "focus_unavailable": focus.unavailable_reason(),
             "messages": sorted(self.messages.values(), key=lambda m: (m["at"], m["id"])),
         })
@@ -323,10 +339,10 @@ class Hub:
         try:
             who = run_kaiusap(self.exe, "who", "--json")
             sessions = run_kaiusap(self.exe, "sessions", "--json")
-            nodes = merge(who, sessions)
+            nodes, spawned = merge(who, sessions), spawned_agents(sessions)
             warnings += (who.get("warnings") or []) + (sessions.get("warnings") or [])
         except Exception as e:  # keep the last good nodes on failure
-            nodes = self.nodes
+            nodes, spawned = self.nodes, self.spawned
             errors.append(str(e))
         try:
             messages, w = self.poll_messages()
@@ -341,10 +357,11 @@ class Hub:
         error = "; ".join(errors) or None
         with self.cond:
             # The first poll always counts as a change, so pages get a first state even when it's empty.
-            changed = (self.version == 0 or (nodes, warnings, error, messages, kaiusap)
-                       != (self.nodes, self.warnings, self.error, self.messages, self.kaiusap))
+            changed = (self.version == 0 or (nodes, spawned, warnings, error, messages, kaiusap)
+                       != (self.nodes, self.spawned, self.warnings, self.error, self.messages, self.kaiusap))
             self.updated = now_iso()
-            self.nodes, self.warnings, self.error, self.messages = nodes, warnings, error, messages
+            self.nodes, self.spawned = nodes, spawned
+            self.warnings, self.error, self.messages = warnings, error, messages
             self.kaiusap = kaiusap
             self.payload = self._encode()
             if changed:

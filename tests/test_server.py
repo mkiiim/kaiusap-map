@@ -459,3 +459,16 @@ class Merge(unittest.TestCase):
     def test_rows_without_spawned_by_still_show(self):
         """An older kaiusap sends no spawned_by."""
         self.assertEqual([n["id"] for n in km.merge(self.WHO, {"sessions": self.sessions()})], ["alpha", "claude:s2"])
+
+    def test_spawned_agents_listed_apart(self):
+        rows = self.sessions(spawned_by=None) + [
+            self.row("claude:s1/a", spawned_by="claude:s1", kind="Explore", label="Find it", started_at="2026-01-01T00:00:00.000Z",
+                     ended_at=None, end_status=None, activity={"state": "blocked", "waiting_on": ["approval"], "observed_at": "now"}),
+            self.row("claude:s1/b", spawned_by="claude:s1")]  # a provider that gives nothing more
+        self.assertEqual(km.spawned_agents({"sessions": rows}), [
+            {"session_key": "claude:s1/a", "provider": "claude", "spawned_by": "claude:s1", "kind": "Explore", "label": "Find it",
+             "started_at": "2026-01-01T00:00:00.000Z", "ended_at": None, "end_status": None,
+             "activity": {"state": "blocked", "waiting_on": ["approval"]}},
+            {"session_key": "claude:s1/b", "provider": "claude", "spawned_by": "claude:s1", "kind": None, "label": None,
+             "started_at": None, "ended_at": None, "end_status": None, "activity": None}])
+        self.assertEqual(km.spawned_agents({"sessions": self.sessions()}), [])
