@@ -231,6 +231,9 @@ def merge(who, sessions):
             "harness_maker": None, "harness_version": None, "activity": None, "formerly": None, "hosts": [],
         }
     for s in sessions.get("sessions", []):
+        # An agent a session spawned has a row of its own from kaiusap 0.6.0; it isn't a session.
+        if s.get("spawned_by"):
+            continue
         key = s.get("handle") or s["session_key"]
         n = nodes.setdefault(key, {
             "id": key, "handle": s.get("handle"), "provider": s["provider"],
