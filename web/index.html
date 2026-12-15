@@ -36,7 +36,7 @@
 /* Layout: one-screen instrument. Header strip, force canvas filling the rest, detail panel docked right (bottom sheet on phones).
    Colours, type and spacing come from kaiusap-DS (web/tokens/, copied byte-identical; README "Design system"). */
 [data-theme="dark"] { color-scheme: dark; }
-html, body { height: 100%; }
+html, body { height: 100%; margin: 0; } /* the map fills the window: no default 8px margin round the page */
 html { touch-action: manipulation; } /* no wait for a double-tap zoom, so a tap answers at once */
 body {
   background: var(--color-bg); color: var(--color-text); font-family: var(--font-body);
@@ -158,10 +158,21 @@ main.collapsed #resizer { cursor: default; }
 main.collapsed #resizer::after { display: none; }
 /* Sessions pane: This machine moves out of the side panel to a pane on the left, over a tree of
    repository > session > spawned agent. Wide screens only; a phone keeps This machine in the bottom sheet. */
-/* The pane holds still and This machine scrolls inside it, so the pane's own background (see-through, below) stays
-   put behind the tree. */
+/* The pane holds still and only the tree scrolls, in its own scroller (#tree-scroll) under the pinned header (the
+   title, the count, the cards and the tools). The scrollbar starts below the header, so the header keeps its width
+   whether the tree overflows or not, and the pane's own background (see-through, below) stays put behind the tree.
+   A column all the way down: the pane, This machine, its content, its body, then the scroller taking what's left. */
 #left { width: var(--left-w, 320px); box-sizing: border-box; flex-shrink: 0; background: var(--color-surface); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
-#mach { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 14px 18px max(14px, env(safe-area-inset-left, 0px)); }
+#mach { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 18px 14px 0 max(14px, env(safe-area-inset-left, 0px)); }
+/* The fallback: when the header leaves the tree less than its minimum (a short window, such as a phone on its side), or
+   a browser can't lay out a details element's content (::details-content), the whole of This machine scrolls instead. */
+#mach[open]::details-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#mach > summary { flex: none; padding-bottom: 10px; }
+#left #mach-body { flex: 1; min-height: 0; }
+#left .tree-head { flex: none; }
+/* The scroller reaches into the pane's right padding, so its scrollbar sits at the pane's edge. */
+#left #tree-scroll { flex: 1; min-height: 6rem; overflow-y: auto; overflow-x: hidden; margin-right: -14px; padding: 0 14px 18px 0; scroll-padding-block: 4px; }
+#tree-foot { margin-top: 10px; }
 #left-resizer { flex-shrink: 0; width: 7px; cursor: col-resize; background: var(--color-surface); border-right: 1px solid var(--color-border); position: relative; touch-action: none; }
 #left-resizer::before { content: ""; position: absolute; top: 0; bottom: 0; left: -12px; right: -6px; }
 #left-resizer::after { content: ""; position: absolute; left: 2px; top: 50%; width: 2px; height: 32px; margin-top: -16px; border-radius: 1px; background: var(--color-border); }
@@ -179,7 +190,7 @@ main.left-shut #left { display: none; }
 #mach summary::before { content: ""; display: inline-block; width: 14px; height: 14px; flex: none; background: var(--color-text); -webkit-mask: var(--chevron) center / 14px no-repeat; mask: var(--chevron) center / 14px no-repeat; transition: transform 0.15s; }
 #mach[open] summary::before { transform: rotate(90deg); }
 #mach summary .host { text-transform: none; letter-spacing: normal; }
-#mach-body { display: flex; flex-direction: column; gap: 10px; }
+#mach-body { display: flex; flex-direction: column; gap: 10px; container: mach / inline-size; }
 #mach .dock-title { margin: 0; font-size: var(--text-sm); }
 #mach-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 /* The cards are keycaps (variant C2 of the prototypes): sides lit from the upper left, a soft bevel with no drawn
@@ -246,18 +257,35 @@ main.left-shut #left { display: none; }
 }
 .tree-tools { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .tree-tools select { width: 8.5rem; margin-left: auto; }
-/* The pane's header, from its title to the sort, stays at the top of the pane (or the phone's sheet) while the tree
-   scrolls under it, on the pane's own surface; a see-through pane blurs the rows under it instead (see Panes below).
-   Two sticky parts, since a summary must stay its details' own child: the title, then the count, cards and tools
-   (.tree-head) right under it. map.js sets their offsets on the scroller: --stick-top, minus its top padding, so
-   nothing shows above the title, and --head-top, under the title. */
-#mach > summary, #dock > summary { position: sticky; top: var(--stick-top, 0px); z-index: 3; background: var(--color-surface);
+/* The icon buttons in the header are square at the least: they never give up width to the sort beside them. */
+.tree-tools button.icon { flex: none; min-width: var(--ctl-h); aspect-ratio: 1; }
+/* A narrow pane (it can be dragged down to 220px): the tools go to two rows rather than squeeze, Collapse all over
+   the sort and its reverse; and the keycaps go two by two once four in a row couldn't show their labels. The
+   widths are the header's, measured: one row of tools takes 204px (28px buttons; 236px with 44px ones for fingers),
+   a keycap needs 68px for "reachable", the longest word on one, so four take 287px with their gaps. */
+@container mach (width < 204px) {
+  .tree-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .tree-tools #tree-all { grid-column: 1 / -1; }
+  .tree-tools select { width: 100%; margin-left: 0; }
+}
+@media (pointer: coarse) {
+  @container mach (width < 236px) {
+    .tree-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .tree-tools #tree-all { grid-column: 1 / -1; }
+    .tree-tools select { width: 100%; margin-left: 0; }
+  }
+}
+@container mach (width < 287px) { #mach-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* On a phone the sheet scrolls as a whole and the header stays at its top while the tree scrolls under it, on the
+   sheet's own surface. Two sticky parts, since a summary must stay its details' own child: the title, then the
+   count, cards and tools (.tree-head) right under it. map.js sets their offsets on the sheet: --stick-top, minus its
+   top padding, so nothing shows above the title, and --head-top, under the title. The wide pane needs none of it:
+   its tree scrolls on its own, below the header (#tree-scroll, above). */
+#dock > summary { position: sticky; top: var(--stick-top, 0px); z-index: 3; background: var(--color-surface);
   margin-top: var(--stick-top, 0px); padding-top: calc(-1 * var(--stick-top, 0px)); padding-bottom: 10px; }
-#mach > summary { margin-inline: -14px; padding-inline: 14px; }
 #mach-body { margin-top: 0; }
-.tree-head { position: sticky; top: var(--head-top, 0px); z-index: 2; display: flex; flex-direction: column; gap: 10px;
-  margin: 0 -14px; padding: 0 14px 8px; background: var(--color-surface); }
-#dock .tree-head { margin: 0; padding: 0 0 8px; } /* the sheet has no side padding to reach into: wider, it would scroll sideways */
+.tree-head { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
+#dock .tree-head { position: sticky; top: var(--head-top, 0px); z-index: 2; background: var(--color-surface); }
 #tree-flip { width: var(--ctl-h); height: var(--ctl-h); padding: 0; justify-content: center; color: var(--color-text-mid); }
 #tree-flip:hover { color: var(--color-primary); }
 #tree-flip[aria-pressed="true"] { color: var(--color-primary); background: var(--color-primary-light); border-color: var(--color-primary); }
@@ -597,16 +625,27 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
 .moon.more .moon-sign { fill: var(--color-text); font-weight: 500; }
 .moon .moon-label { display: none; font-family: var(--font-mono); font-size: 10px; dominant-baseline: central; fill: var(--color-text); paint-order: stroke; stroke: var(--color-bg); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
 .moon:hover .moon-label { display: block; }
-.moon-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.moon-row { padding-left: calc(var(--deep) * 16px) !important; }
+/* Spawned agents open and close like conversations: the heading and each agent with agents of its own lead with
+   the panel's chevron, and an agent without them is set in as far, so the names line up. */
+.moon-list > .conv-toggle { border: 0; padding: 0; background: none; border-radius: var(--radius-sm); }
+.moon-list > .conv-toggle::before, .moon-row > .conv-toggle::before { content: ""; display: inline-block; width: 14px; height: 14px; flex: none; margin-right: 4px; background: var(--color-text-mid); -webkit-mask: var(--chevron) center / 14px no-repeat; mask: var(--chevron) center / 14px no-repeat; transition: transform 0.15s; }
+.moon-list > .conv-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+.moon-list ul[hidden] { display: none; }
+.list li.moon-item { display: block; padding: 0; }
+.moon-body > li.moon-item { padding-left: 20px; } /* a level in, under the heading's name, as conversations sit */
+.moon-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 0; border-radius: var(--radius-sm); }
+.moon-row > .conv-toggle { display: block; min-width: 0; border: 0; padding: 0 0 0 33px; text-indent: -33px; background: none; font: inherit; color: inherit; text-align: left; overflow-wrap: anywhere; border-radius: var(--radius-sm); }
+.moon-row > .conv-toggle::before { vertical-align: -3px; }
+.moon-row > .moon-name { min-width: 0; overflow-wrap: anywhere; padding-left: 33px; text-indent: -15px; } /* wrapped lines start under the name, past the chevron's room and the dot */
+.list li.moon-item > .moon-kids { margin: 0 0 4px 18px; }
 .moon-row i { display: inline-block; width: 8px; height: 8px; margin: 0 6px 0 1px; border-radius: 50%; background: var(--color-text-mid); }
 .moon-row.wait i { background: var(--color-secondary); box-shadow: 0 0 0 1px var(--color-secondary-dark); }
 .moon-row.error i { background: var(--color-danger); }
 .moon-row.done i, .moon-row.idle i, .moon-row.unknown i { background: none; box-shadow: inset 0 0 0 1px var(--color-text-mid); }
 .moon-row.done.failed i { box-shadow: inset 0 0 0 2px var(--color-danger); }
 .moon-row .moon-kind { color: var(--color-text-mid); font-size: var(--text-2xs); font-family: var(--font-mono); }
-.moon-row .sub { padding-left: 15px; }
-.list li.moon-row.traced { background: var(--color-primary-light); }
+.moon-row .sub { padding-left: 33px; } /* under the name, past its chevron and dot */
+.moon-row.traced { background: var(--color-primary-light); }
 .moon-list .note { margin: 4px 0 2px; }
 .packet { fill: var(--color-primary); pointer-events: none; }
 .dimmed { opacity: 0.18; transition: opacity 0.2s; }
@@ -777,17 +816,16 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
   [data-theme="dark"][data-panes="light"] { --pane-a: 70%; }
   [data-theme="dark"][data-panes="strong"] { --pane-a: 55%; }
   /* The two panes take their glass from a layer behind their contents rather than from themselves: an element with a
-     backdrop-filter is where its descendants' backdrops stop, so the sticky blocks inside couldn't blur the rows
-     scrolling under them. The sizers have no such blocks and carry it themselves. */
+     backdrop-filter is where its descendants' backdrops stop, so the side panel's sticky title couldn't blur what
+     scrolls under it. The sizers have no such blocks and carry it themselves. */
   #left, aside { background: transparent; }
   #left::before, aside::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
   #left::before, aside::before, #left-resizer, #resizer {
     background: color-mix(in srgb, var(--color-surface) var(--pane-a), transparent);
     -webkit-backdrop-filter: blur(var(--pane-blur)) saturate(var(--pane-sat)); backdrop-filter: blur(var(--pane-blur)) saturate(var(--pane-sat)); }
   [data-panes="opaque"] #left::before, [data-panes="opaque"] aside::before, [data-panes="opaque"] #left-resizer, [data-panes="opaque"] #resizer { -webkit-backdrop-filter: none; backdrop-filter: none; } /* not :is(), which can't hold a ::before */
-  /* The sticky blocks (the session's title; the cards and the tree's tools): no slab of solid surface on a
-     see-through pane; what scrolls under them is blurred instead. */
-  :root:not([data-panes="opaque"]) :is(#left .tree-head, #mach > summary) { background: transparent; -webkit-backdrop-filter: blur(var(--pane-blur)); backdrop-filter: blur(var(--pane-blur)); }
+  /* The session's sticky title: no slab of solid surface on a see-through pane; what scrolls under it is blurred
+     instead. The sessions pane's header needs neither: nothing scrolls under it. */
   :root:not([data-panes="opaque"]) #panel .panel-head { background: transparent; -webkit-backdrop-filter: blur(var(--pane-blur)); backdrop-filter: blur(var(--pane-blur)); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -796,7 +834,7 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
   .lg-wring { display: none; }
   .lg-flow-dots { display: none; }
   .lg-still { display: inline; }
-  #panel-toggle svg, .stat-toggle svg, .list .conv-toggle::before, #dock summary::before { transition: none; }
+  #panel-toggle svg, .stat-toggle svg, .list .conv-toggle::before, .moon-list .conv-toggle::before, #dock summary::before { transition: none; }
 }
 </style>
 
@@ -885,8 +923,10 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
           <button type="button" id="tree-flip" class="icon" aria-pressed="false" aria-label="Reverse the order" title="Most recent first"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 11.5v-9M2.25 4.75L4.5 2.5l2.25 2.25M9.5 2.5v9M7.25 9.25L9.5 11.5l2.25-2.25"/></svg></button>
         </div>
         </div>
+        <div id="tree-scroll">
         <ul id="tree" class="tree" role="tree" aria-label="Sessions by repository"></ul>
         <p class="note" id="tree-foot"></p>
+        </div>
       </div>
     </details>
   </nav>
