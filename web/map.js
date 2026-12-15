@@ -2742,7 +2742,8 @@ function slidePanel(c, save = true) {
   toggleBtn.classList.toggle("shut", c);
   sizing = true;
   panelAnim = asideEl.animate([{ [prop]: (cur ?? (c ? 0 : -size)) + "px" }, { [prop]: (c ? -size : 0) + "px" }], { duration: 220, easing: easeOut() });
-  panelAnim.onfinish = () => { panelAnim = null; sizing = false; if (c) setCollapsed(true, save); resize(); sim.alpha(0.3).restart(); };
+  // The map stays where it is: no new layout once the panel is in or out, which would set every session drifting.
+  panelAnim.onfinish = () => { panelAnim = null; if (c) setCollapsed(true, save); resize(); sizing = false; };
 }
 toggleBtn.addEventListener("click", () => slidePanel(!mainEl.classList.contains("collapsed")));
 try { setCollapsed(localStorage.getItem("panel-collapsed") === "1"); } catch (e) { setCollapsed(false); }
