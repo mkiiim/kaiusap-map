@@ -1960,9 +1960,11 @@ function orderControl() {
 panel.addEventListener("click", e => {
   const c = e.target.closest("[data-copy]");
   if (c) {
+    // Each copy button names what it copies (data-label); the command's says "Copy command".
+    const label = c.dataset.label || "Copy command", title = c.title;
     navigator.clipboard?.writeText(c.dataset.copy).then(() => {
       c.innerHTML = COPIED_ICON; c.title = "Copied"; c.setAttribute("aria-label", "Copied");
-      setTimeout(() => { c.innerHTML = COPY_ICON; c.title = "Copy"; c.setAttribute("aria-label", "Copy command"); }, 1200);
+      setTimeout(() => { c.innerHTML = COPY_ICON; c.title = title; c.setAttribute("aria-label", label); }, 1200);
     }, () => {});
     return;
   }
@@ -2278,7 +2280,7 @@ function sessionPanel(d) {
       ${d.where ? `<dt>Where</dt><dd>${esc(whereText(d) || d.where)}</dd>` : ""}
       ${panes.length ? `<dt>tmux</dt><dd>${panes.map(p => `${esc(p.tmux_session)} (${p.attached ? "attached" : "detached"}${p.trusted === false ? ", not yet trusted" : ""})`).join("<br>")}</dd>` : ""}
       <dt>Unread</dt><dd class="readout">${d.unread}</dd>
-      ${d.session_key ? `<dt>Session</dt><dd>${esc(d.session_key)}</dd>` : ""}
+      ${d.session_key ? `<dt>Session</dt><dd class="with-copy"><span>${esc(d.session_key)}</span>${d.session_id ? `<button type="button" class="icon kv-copy" data-copy="${esc(d.session_id)}" data-label="Copy session id" aria-label="Copy session id" title="Copy session id: ${esc(d.session_id)}">${COPY_ICON}</button>` : ""}</dd>` : ""}
       ${d.owes ? `<dt>Owes</dt><dd>a reply to ${esc(links.find(l => l.open === d.id) ? other(links.find(l => l.open === d.id), d.id).id : "")}</dd>` : ""}
     </dl>
     ${moonList(d)}

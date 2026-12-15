@@ -437,6 +437,11 @@ aside :is(h2, .eyebrow, .kv dd:not(.readout), .list .preview-from, .list .sub, .
 .template h2 > span, .kv.template dd, .kv.template dt { color: var(--color-text-dim); }
 .pill-row.template .pill { border-style: dashed; }
 /* Context in use: a thin neutral meter (not blue: it isn't mail or selection). */
+/* The session's key, with a button that copies its id. */
+.kv dd.with-copy { display: flex; align-items: flex-start; gap: 6px; }
+.kv dd.with-copy > span { flex: 1; min-width: 0; }
+.kv .kv-copy { flex: none; padding: 2px 4px; margin-top: -2px; border: 0; background: none; color: var(--color-text-mid); justify-content: center; border-radius: var(--radius-sm); }
+.kv .kv-copy:hover { color: var(--color-primary); }
 .kv .meter { display: block; height: 4px; margin: 5px 0 3px; background: var(--color-border); border-radius: 2px; overflow: hidden; }
 .kv .meter > span { display: block; height: 100%; background: var(--color-text-mid); }
 .kv .ctx-sub { display: block; color: var(--color-text-mid); font-size: var(--text-2xs); overflow-wrap: anywhere; }
