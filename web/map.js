@@ -2815,10 +2815,10 @@ resizer.addEventListener("dblclick", () => {
 // then the pane's title names this one. The tree shows what the map shows (Last active and Unnamed sessions apply),
 // narrowed by a card and by the text filter; a match keeps the levels above it. Sorting is within each level.
 // Selecting is shared with the map both ways. What a closed branch hides that needs you shows on its row.
-const leftEl = document.getElementById("left"), treeEl = document.getElementById("tree"), treeQEl = document.getElementById("tree-q"), treeSortEl = document.getElementById("tree-sort");
+const leftEl = document.getElementById("left"), treeEl = document.getElementById("tree"), treeSortEl = document.getElementById("tree-sort");
 const treeStore = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
 const treeGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-let treeSort = treeGet("tree-sort") || "active", treeQ = "", treeCard = null, treeSel = null;
+let treeSort = treeGet("tree-sort") || "active", treeCard = null, treeSel = null, treeGroups = [];
 const treeShut = new Set(JSON.parse(treeGet("tree-shut") || "[]")); // repositories closed
 const treeOpen = new Set(JSON.parse(treeGet("tree-open") || "[]"));  // sessions whose agents are shown
 treeSortEl.value = treeSort;
@@ -2841,13 +2841,9 @@ function signs(t) {
   return `<span class="t-signs">${w ? `<span class="t-sign wait" title="${w} waiting on you">!</span>` : ""}${t.error ? `<span class="t-sign error" title="${t.error} with an error">×</span>` : ""}${t.unread ? `<span class="t-sign unread" title="${t.unread} unread">${t.unread}</span>` : ""}${t.owes ? `<span class="t-sign owes" title="Owes a reply"></span>` : ""}</span>`;
 }
 const addNeeds = ts => ts.reduce((s, t) => { for (const k in t) s[k] = (s[k] || 0) + t[k]; return s; }, {});
-function treeMatch(n, q) {
-  return [label(n), n.name, n.id, n.dir, n.groupLabel, providerOf(n.provider).name].some(x => x && String(x).toLowerCase().includes(q));
-}
-const agentMatch = (a, q) => [a.label, a.kind].some(x => x && x.toLowerCase().includes(q));
 function renderTree() {
   if (!treeEl) return;
-  const talk = treeTalk(), q = treeQ.trim().toLowerCase(), cur = selected?.type === "node" ? selected.d : null;
+  const talk = treeTalk(), cur = selected?.type === "node" ? selected.d : null;
   const card = treeCard ? new Set(statSessions(treeCard)) : null;
   const shown = vNodes.filter(n => !card || card.has(n));
   const mins = new Map(shown.map(n => [n, sinceActive(n, talk)]));
@@ -2860,17 +2856,15 @@ function renderTree() {
   }[treeSort];
   const groups = d3.groups(shown, n => n.project).map(([p, ns]) => {
     const keep = ns.map(n => {
-      const own = !q || treeMatch(n, q) || (n.groupLabel || "").toLowerCase().includes(q);
       const ags = flatAgents(n.moons || []);
-      const agHit = q && !own ? ags.filter(x => agentMatch(x.a, q)) : [];
-      return own || agHit.length ? { n, ags: own ? ags : agHit, open: (treeOpen.has(n.id) || agHit.length > 0) && ags.length } : null;
-    }).filter(Boolean).sort((a, b) => cmp(a.n, b.n));
+      return { n, ags, open: treeOpen.has(n.id) && ags.length };
+    }).sort((a, b) => cmp(a.n, b.n));
     return { p, label: ns[0].groupLabel || p, keep };
   }).filter(g => g.keep.length);
   const gkey = g => treeSort === "name" || treeSort === "harness" ? 0 : treeSort === "active" ? d3.min(g.keep, x => mins.get(x.n)) : -d3.max(g.keep, x => started(x.n));
   groups.sort((a, b) => (a.p === "(released)") - (b.p === "(released)") || (a.p === "(unknown)") - (b.p === "(unknown)") || gkey(a) - gkey(b) || d3.ascending(a.label, b.label));
   const html = groups.map(g => {
-    const open = !treeShut.has(g.p) || !!q || !!card;
+    const open = !treeShut.has(g.p) || !!card;
     const t = addNeeds(g.keep.map(x => needs(x.n)));
     return `<li class="t-group" role="treeitem" aria-expanded="${open}"><div class="t-row" data-tg="${esc(g.p)}" tabindex="0" title="${esc(g.label)}"><span class="t-tw"></span><span></span><span class="t-name">${esc(g.label)}</span>${open ? "<span></span>" : signs(t)}<span class="t-when">${g.keep.length}</span><span></span></div>
       <ul role="group"${open ? "" : " hidden"}>${g.keep.map(({ n, ags, open: ao }) => {
@@ -2886,10 +2880,12 @@ function renderTree() {
         return `<li role="treeitem"${ags.length ? ` aria-expanded="${!!ao}"` : ""}>${sess}${ags.length ? `<ul role="group"${ao ? "" : " hidden"}>${kids}</ul>` : ""}</li>`;
       }).join("")}</ul></li>`;
   }).join("");
+  treeGroups = groups.map(g => g.p);
+  showAllToggle();
   if (treeEl.dataset.html !== html) { slideTree(() => { treeEl.innerHTML = html; }); treeEl.dataset.html = html; }
   const hidden = nodes.length - vNodes.length, n = d3.sum(groups, g => g.keep.length);
   const { tally } = summary();
-  document.getElementById("tree-foot").textContent = [!n && "Nothing matches.", hidden && `${hidden} hidden by the map's filters.`, tally].filter(Boolean).join(" ");
+  document.getElementById("tree-foot").textContent = [!n && "No sessions to show.", hidden && `${hidden} hidden by the map's filters.`, tally].filter(Boolean).join(" ");
   // A session selected on the map is brought into view in the tree, once per selection.
   const key = cur?.id ?? null;
   if (key !== treeSel) { treeSel = key; treeEl.querySelector(".t-row.current")?.scrollIntoView({ block: "nearest" }); }
@@ -2925,7 +2921,14 @@ function renderMachine() {
     owed: demo ? links.filter(l => l.open).length : liveMessages.filter(m => m.owed).length, unnamed: nodes.filter(n => !n.named).length };
   const cards = [["reach", "reachable"], ["unread", "unread"], ["owed", "replies owed"], ...(demo ? [] : [["unnamed", "unnamed"]])];
   if (treeCard && !statSessions(treeCard).length) treeCard = null;
-  const html = cards.map(([k, l]) => `<button type="button" class="stat${counts[k] ? ` lit is-${k}` : ""}" data-tcard="${k}" aria-pressed="${treeCard === k}" title="${treeCard === k ? "Show all sessions" : `Show only these`}"${statSessions(k).length ? "" : " disabled"}><b>${counts[k]}</b><span>${l}</span></button>`).join("");
+  const FUNNEL = `<svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 2.75h10L8.25 7.5v4l-2.5-1.25V7.5z"/></svg>`;
+  const html = cards.map(([k, l]) => {
+    const go = statSessions(k).length, what = l === "replies owed" ? "session that owes a reply" : l + " session", on = treeCard === k;
+    return `<div class="stat${counts[k] ? ` lit is-${k}` : ""}${treeCard && !on ? " muted" : ""}${on ? " filtering" : ""}" role="group" aria-label="${counts[k]} ${l}">`
+      + `<span class="kbody" aria-hidden="true"></span><span class="kcap" aria-hidden="true"><span class="kface"></span></span>`
+      + `<button type="button" class="stat-step" data-step="${k}" title="Show each ${what} in turn" aria-label="Show the next ${what} (${counts[k]} ${l})"${go ? "" : " disabled"}><b>${counts[k]}<i class="led" aria-hidden="true"></i></b><span>${l}</span></button>`
+      + `<button type="button" class="stat-funnel" data-tcard="${k}" aria-pressed="${on}" title="${on ? "Show all sessions in the list" : `List only the ${what}s`}" aria-label="${on ? "Show all sessions in the list" : `List only the ${what}s`}"${go ? "" : " disabled"}>${FUNNEL}</button></div>`;
+  }).join("");
   const el = document.getElementById("mach-stats");
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   renderTree();
@@ -2935,9 +2938,25 @@ document.getElementById("mach-stats").addEventListener("click", e => {
   if (!b || b.disabled) return;
   treeCard = treeCard === b.dataset.tcard ? null : b.dataset.tcard;
   renderMachine();
+  document.querySelector(`#mach-stats [data-tcard="${b.dataset.tcard}"]`)?.focus(); // the cards were redrawn
 });
-treeQEl.addEventListener("input", () => { treeQ = treeQEl.value; renderTree(); });
-treeQEl.addEventListener("keydown", e => { if (e.key === "Escape") { treeQEl.value = ""; treeQ = ""; renderTree(); } });
+// Collapse all closes every repository and every session's agents; Expand all opens every repository.
+const allBtn = document.getElementById("tree-all");
+const allShut = () => treeGroups.length > 0 && treeGroups.every(p => treeShut.has(p));
+function showAllToggle() {
+  // While a card's funnel lists only its sessions, every repository with one is shown open; the button waits.
+  allBtn.disabled = !!treeCard;
+  const shut = allShut(), lbl = treeCard ? "Collapse all: unavailable while a card filters the list" : shut ? "Expand all repositories" : "Collapse all";
+  if (allBtn.dataset.shut === String(shut) && allBtn.title === lbl) return;
+  allBtn.dataset.shut = String(shut);
+  allBtn.setAttribute("aria-label", lbl); allBtn.title = lbl;
+  allBtn.classList.toggle("shut", shut);
+}
+allBtn.addEventListener("click", () => {
+  if (allShut()) treeShut.clear(); else { treeGroups.forEach(p => treeShut.add(p)); treeOpen.clear(); }
+  treeStore("tree-shut", JSON.stringify([...treeShut])); treeStore("tree-open", JSON.stringify([...treeOpen]));
+  renderTree();
+});
 treeSortEl.addEventListener("change", () => { treeSort = treeSortEl.value; treeStore("tree-sort", treeSort); renderTree(); });
 function treeToggle(set, k, store, open) {
   open ? set.add(k) : set.delete(k);

@@ -171,27 +171,86 @@ main.left-shut #left { display: none; }
 #mach summary .host { text-transform: none; letter-spacing: normal; }
 #mach-body { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 #mach .dock-title { margin: 0; font-size: var(--text-sm); }
-#mach-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-#mach-stats .stat { padding: 6px 7px; cursor: pointer; text-align: left; font: inherit; color: inherit; background: none; align-items: flex-start; }
-#mach-stats .stat.lit { padding: 5px 6px; }
-#mach-stats .stat b { font-size: var(--text-lg); }
-#mach-stats .stat span { font-size: var(--text-2xs); }
-#mach-stats .stat[aria-pressed="true"] { background: var(--color-primary-light); box-shadow: inset 0 0 0 1px var(--color-primary); }
-#mach-stats .stat:disabled { cursor: default; opacity: 0.6; }
-.tree-tools { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; gap: 6px; }
+#mach-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+/* The cards are keycaps (variant C2 of the prototypes): sides lit from the upper left, a soft bevel with no drawn
+   lines, and a gently dished top face. A small glowing dot beside the count carries the card's colour: green for
+   reachable, blue for unread, a dashed blue ring for replies owed, unlit for unnamed. The label is at the top of the
+   face, the count under it, and the funnel beside the count. A press sinks the top into the sides. */
+#mach-stats {
+  --kc-face: #f4f2ec; --kc-face-lo: #e4e0d6; --kc-face-hi: #ffffff; --kc-band: #fdfcf9;
+  --kc-side-t: #ebe8e0; --kc-side-l: #e2ded4; --kc-side-r: #c9c3b6; --kc-side-b: #b3ac9d; --kc-drop: rgba(23, 25, 28, 0.28);
+  --kc-soft-hi: #ffffff; --kc-soft-lo: #d6d0c3; --kc-soft-sh: rgba(80, 70, 50, 0.35); --kc-soft-blend: rgba(255, 255, 255, 0.5);
+  --kc-soft-edge: rgba(80, 70, 50, 0.35); --kc-soft-dish: rgba(60, 50, 30, 0.16); --kc-soft-dish-lt: rgba(255, 255, 255, 0.7); }
+[data-theme="dark"] #mach-stats {
+  --kc-face: #2b2f34; --kc-face-lo: #202327; --kc-face-hi: #3a3f45; --kc-band: #4c525a;
+  --kc-side-t: #33373d; --kc-side-l: #2c3035; --kc-side-r: #1e2125; --kc-side-b: #16181b; --kc-drop: rgba(0, 0, 0, 0.6);
+  --kc-soft-hi: #555b63; --kc-soft-lo: #1c1f23; --kc-soft-sh: rgba(0, 0, 0, 0.6); --kc-soft-blend: rgba(255, 255, 255, 0.04);
+  --kc-soft-edge: rgba(0, 0, 0, 0.7); --kc-soft-dish: rgba(0, 0, 0, 0.28); --kc-soft-dish-lt: rgba(255, 255, 255, 0.05); }
+#mach-stats .stat, #mach-stats .stat.lit, #dock #mach-stats .stat, #dock #mach-stats .stat.lit {
+  --c: var(--color-text-dim); position: relative; min-height: 66px; padding: 0; border: 0; border-radius: 9px; background: none; box-shadow: none; transition: opacity var(--dur-fast); }
+#mach-stats .stat.lit.is-reach { --c: var(--color-success); }
+#mach-stats .stat.lit:is(.is-unread, .is-owed) { --c: var(--color-primary); }
+#mach-stats .kbody { position: absolute; inset: 0; border-radius: 9px; pointer-events: none;
+  background: conic-gradient(from -45deg at 47% 42%, var(--kc-side-t) 0 90deg, var(--kc-side-r) 90deg 180deg, var(--kc-side-b) 180deg 270deg, var(--kc-side-l) 270deg 360deg);
+  box-shadow: 0 2px 4px var(--kc-drop), 0 0 0 0.5px var(--kc-soft-edge); }
+#mach-stats .kbody::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), transparent 45%, rgba(0, 0, 0, 0.10)); }
+#mach-stats .kcap { position: absolute; left: 3px; right: 5px; top: 2px; bottom: 8px; padding: 3px; border-radius: 8px; pointer-events: none;
+  background: linear-gradient(135deg, var(--kc-soft-hi) 0%, var(--kc-band) 30%, var(--kc-face) 60%, var(--kc-soft-lo) 100%);
+  box-shadow: 0 1px 2px var(--kc-soft-sh); transition: transform var(--dur-fast) var(--ease-out); }
+#mach-stats .kface { display: block; height: 100%; border-radius: 6px;
+  background: radial-gradient(130% 110% at 58% 62%, var(--kc-face-hi) 0%, var(--kc-face) 55%, color-mix(in srgb, var(--kc-face-lo) 60%, var(--kc-face)) 100%);
+  box-shadow: inset 4px 6px 16px var(--kc-soft-dish), inset -3px -4px 14px var(--kc-soft-dish-lt), 0 0 3px 2px var(--kc-soft-blend); }
+/* What's printed on the key, and its two buttons, sit on the face and sink with it. */
+#mach-stats .stat-step { position: absolute; left: 6px; right: 8px; top: 5px; bottom: 11px; width: auto; height: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 3px 4px 2px 5px;
+  border: 0; border-radius: 6px; background: none; color: inherit; transition: transform var(--dur-fast) var(--ease-out); }
+#mach-stats .stat-step span { order: -1; font-size: 0.64rem; line-height: 1.2; letter-spacing: -0.01em; color: var(--color-text-mid); }
+#mach-stats .stat-step b { display: flex; align-items: center; gap: 6px; font-size: var(--text-lg); line-height: 1; }
+#mach-stats .led { width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 0 5px var(--c); }
+#mach-stats .is-owed .led { box-sizing: border-box; background: transparent; border: 1.5px dashed var(--c); box-shadow: 0 0 3px var(--c); }
+#mach-stats .stat:not(.lit) .led { background: var(--kc-face-lo); border: 0; box-shadow: inset 1px 1px 1px rgba(0, 0, 0, 0.35); }
+#mach-stats .stat:not(.lit) { filter: grayscale(1); opacity: 0.55; } /* a count of 0 */
+#mach-stats .stat:has(.stat-step:not(:disabled)):hover .kface { filter: brightness(1.03); }
+#mach-stats .stat:has(.stat-step:not(:disabled):active) :is(.kcap, .stat-step, .stat-funnel),
+#mach-stats .stat:has(.stat-funnel:not(:disabled):active) :is(.kcap, .stat-step, .stat-funnel) { transform: translate(1px, 3px); }
+#mach-stats .stat:has(.stat-step:not(:disabled):active) .kbody, #mach-stats .stat:has(.stat-funnel:not(:disabled):active) .kbody { box-shadow: 0 1px 1px var(--kc-drop), 0 0 0 0.5px var(--kc-soft-edge); }
+#mach-stats .stat:has(.stat-step:not(:disabled):active) .kface, #mach-stats .stat:has(.stat-funnel:not(:disabled):active) .kface {
+  box-shadow: inset 5px 8px 18px var(--kc-soft-dish), inset -2px -3px 12px var(--kc-soft-dish-lt); filter: brightness(0.96); }
+#mach-stats .stat-step:disabled { cursor: default; }
+#mach-stats .stat-step:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+/* The funnel beside the count lists only the card's sessions in the tree; one card at a time, the others greyed. */
+.stat-funnel { position: absolute; bottom: 12px; right: 9px; display: flex; padding: 3px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-dim); line-height: 0; transition: transform var(--dur-fast) var(--ease-out); }
+.stat-funnel:hover:not(:disabled) { color: var(--color-primary); }
+.stat-funnel[aria-pressed="true"] { color: var(--color-text-on-primary); background: var(--color-primary); }
+.stat-funnel:disabled { opacity: 0.4; cursor: default; }
+#mach-stats .stat.filtering .kbody { box-shadow: 0 0 0 2px var(--color-primary), 0 2px 4px var(--kc-drop); }
+#mach-stats .stat.muted { opacity: 0.45; }
+#mach-stats .stat.lit:has(.stat-step:disabled) .stat-step { opacity: 0.6; } /* none of its sessions on the map */
+/* Fingers: the funnel is a bigger target in the key's lower corner, beside the count. */
+@media (pointer: coarse) {
+  #mach-stats .stat { min-height: 76px; }
+  #mach-stats .stat-funnel { min-width: 36px; min-height: 36px; bottom: 9px; right: 6px; }
+}
+.tree-tools { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.tree-tools select { width: 8.5rem; }
+#tree-all { width: var(--ctl-h); height: var(--ctl-h); padding: 0; justify-content: center; color: var(--color-text-mid); }
+#tree-all:hover { color: var(--color-primary); }
+#tree-all .plus { display: none; } /* a minus collapses all; a plus, once all are closed, expands them */
+#tree-all.shut .plus { display: inline; }
 .tree-tools input, .tree-tools select { height: var(--ctl-h); min-width: 0; box-sizing: border-box; font: 400 var(--text-xs) var(--font-body); color: var(--color-text);
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 0 8px; }
 .tree-tools input:focus-visible, .tree-tools select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
 .tree, .tree ul { list-style: none; margin: 0; padding: 0; }
 .tree { font-size: var(--text-xs); }
 .tree ul[hidden] { display: none; }
-.t-row { display: grid; grid-template-columns: 16px 12px minmax(0, 1fr) auto auto 24px; align-items: center; gap: 6px; min-height: 26px; padding: 0 6px 0 calc(var(--deep, 0) * 14px + 2px); border-radius: var(--radius-sm); cursor: pointer; }
+.t-row { display: grid; grid-template-columns: 16px 12px minmax(0, 1fr) auto auto 24px; align-items: center; gap: 6px; min-height: 18px; line-height: 18px; padding: 0 6px 0 calc(var(--deep, 0) * 14px + 2px); border-radius: var(--radius-sm); cursor: pointer; }
 .t-row:hover { background: var(--color-bg); }
 .t-row:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .t-row.current { background: var(--color-primary-light); }
 .t-row.dim .t-name { color: var(--color-text-mid); }
-.t-group > .t-row { margin-top: 6px; }
-.t-group > .t-row .t-name { font-family: var(--font-mono); font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-text-mid); }
+.t-group > .t-row { min-height: 28px; margin-top: 8px; }
+.t-group:first-child > .t-row { margin-top: 0; }
+.t-group > .t-row .t-name { font-weight: 600; font-size: var(--text-sm); color: var(--color-text); }
 .t-tw { width: 16px; height: 16px; background: var(--color-text-mid); -webkit-mask: var(--chevron) center / 14px no-repeat; mask: var(--chevron) center / 14px no-repeat; transition: transform 0.15s; }
 [aria-expanded="true"] > .t-row > .t-tw { transform: rotate(90deg); }
 .t-tw.none { visibility: hidden; }
@@ -210,7 +269,7 @@ main.left-shut #left { display: none; }
 .t-sign.unread { background: var(--color-primary); color: var(--color-text-on-primary); }
 .t-sign.owes { border: 1.5px dashed var(--color-primary); color: var(--color-primary); }
 /* Each session's way back, as in the cards' lists: bring its window forward, or copy its command. */
-.t-row > .row-act { border: 0; background: none; padding: 0; width: 24px; height: 24px; justify-content: center; color: var(--color-text-mid); }
+.t-row > .row-act { border: 0; background: none; padding: 0; width: 24px; height: 18px; justify-content: center; color: var(--color-text-mid); }
 .t-row > .row-act:hover:not([aria-disabled="true"]) { color: var(--color-primary); }
 .t-row > .row-act[aria-disabled="true"] { color: var(--color-text-dim); opacity: 0.6; cursor: default; }
 .t-when { font: 400 var(--text-2xs) var(--font-mono); color: var(--color-text-mid); font-variant-numeric: tabular-nums; text-align: right; min-width: 3.5ch; }
@@ -744,9 +803,9 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
       <summary id="mach-title">This machine</summary>
       <div id="mach-body">
         <p class="dock-title" id="mach-count"></p>
-        <div class="stats" id="mach-stats" role="group" aria-label="Show only"></div>
+        <div class="stats" id="mach-stats" role="group" aria-label="Summary"></div>
         <div class="tree-tools">
-          <input type="search" id="tree-q" placeholder="Filter" aria-label="Filter sessions and agents" autocomplete="off" spellcheck="false">
+          <button type="button" id="tree-all" class="icon" aria-label="Collapse all" title="Collapse all"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="10" height="10" rx="1.5"/><path d="M4.5 7h5"/><path class="plus" d="M7 4.5v5"/></svg></button>
           <select id="tree-sort" aria-label="Sort">
             <option value="active">Last active</option><option value="name">Name</option><option value="started">Started</option><option value="harness">Harness</option>
           </select>
