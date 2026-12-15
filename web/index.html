@@ -625,16 +625,27 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
 .moon.more .moon-sign { fill: var(--color-text); font-weight: 500; }
 .moon .moon-label { display: none; font-family: var(--font-mono); font-size: 10px; dominant-baseline: central; fill: var(--color-text); paint-order: stroke; stroke: var(--color-bg); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
 .moon:hover .moon-label { display: block; }
-.moon-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.moon-row { padding-left: calc(var(--deep) * 16px) !important; }
+/* Spawned agents open and close like conversations: the heading and each agent with agents of its own lead with
+   the panel's chevron, and an agent without them is set in as far, so the names line up. */
+.moon-list > .conv-toggle { border: 0; padding: 0; background: none; border-radius: var(--radius-sm); }
+.moon-list > .conv-toggle::before, .moon-row > .conv-toggle::before { content: ""; display: inline-block; width: 14px; height: 14px; flex: none; margin-right: 4px; background: var(--color-text-mid); -webkit-mask: var(--chevron) center / 14px no-repeat; mask: var(--chevron) center / 14px no-repeat; transition: transform 0.15s; }
+.moon-list > .conv-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+.moon-list ul[hidden] { display: none; }
+.list li.moon-item { display: block; padding: 0; }
+.moon-body > li.moon-item { padding-left: 20px; } /* a level in, under the heading's name, as conversations sit */
+.moon-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 0; border-radius: var(--radius-sm); }
+.moon-row > .conv-toggle { display: block; min-width: 0; border: 0; padding: 0 0 0 33px; text-indent: -33px; background: none; font: inherit; color: inherit; text-align: left; overflow-wrap: anywhere; border-radius: var(--radius-sm); }
+.moon-row > .conv-toggle::before { vertical-align: -3px; }
+.moon-row > .moon-name { min-width: 0; overflow-wrap: anywhere; padding-left: 33px; text-indent: -15px; } /* wrapped lines start under the name, past the chevron's room and the dot */
+.list li.moon-item > .moon-kids { margin: 0 0 4px 18px; }
 .moon-row i { display: inline-block; width: 8px; height: 8px; margin: 0 6px 0 1px; border-radius: 50%; background: var(--color-text-mid); }
 .moon-row.wait i { background: var(--color-secondary); box-shadow: 0 0 0 1px var(--color-secondary-dark); }
 .moon-row.error i { background: var(--color-danger); }
 .moon-row.done i, .moon-row.idle i, .moon-row.unknown i { background: none; box-shadow: inset 0 0 0 1px var(--color-text-mid); }
 .moon-row.done.failed i { box-shadow: inset 0 0 0 2px var(--color-danger); }
 .moon-row .moon-kind { color: var(--color-text-mid); font-size: var(--text-2xs); font-family: var(--font-mono); }
-.moon-row .sub { padding-left: 15px; }
-.list li.moon-row.traced { background: var(--color-primary-light); }
+.moon-row .sub { padding-left: 33px; } /* under the name, past its chevron and dot */
+.moon-row.traced { background: var(--color-primary-light); }
 .moon-list .note { margin: 4px 0 2px; }
 .packet { fill: var(--color-primary); pointer-events: none; }
 .dimmed { opacity: 0.18; transition: opacity 0.2s; }
@@ -823,7 +834,7 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
   .lg-wring { display: none; }
   .lg-flow-dots { display: none; }
   .lg-still { display: inline; }
-  #panel-toggle svg, .stat-toggle svg, .list .conv-toggle::before, #dock summary::before { transition: none; }
+  #panel-toggle svg, .stat-toggle svg, .list .conv-toggle::before, .moon-list .conv-toggle::before, #dock summary::before { transition: none; }
 }
 </style>
 

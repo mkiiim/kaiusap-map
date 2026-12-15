@@ -1260,24 +1260,51 @@ function pickMoon(d, id) {
   if (picked.size) setPicked(new Set(), false);
   select({ type: "node", d });
   moonPick = id;
+  // The list opens for it, and so does each agent above it, so its row shows.
+  moonsHeld = d.id;
+  const path = (as, k) => { for (const a of as) { if (a.session_key === k) return []; const p = path(a.kids, k); if (p) return [a.session_key, ...p]; } return null; };
+  for (const k of (id && path(d.moons || [], id)) || []) moonKids.set(k, true);
   select(selected);
   panel.querySelector(id ? `[data-moon="${CSS.escape(id)}"]` : ".moon-list")?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
 }
 // A session's spawned agents in its panel: the running ones, then the finished ones, each with its own agents under it.
 const span = ms => { const m = ms / 60000; return m < 1 ? `${Math.max(1, Math.round(ms / 1000))} s` : m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`; };
+// The list opens and closes from its heading, as last left in this browser; until then it's open while any agent
+// runs or needs you. An agent with agents of its own opens to them in place, like a conversation to its threads;
+// as last left, else open when one under it needs you. Both are kept across redraws, which don't ease them again.
+let moonsSaved = null;
+try { moonsSaved = localStorage.getItem("moon-list"); } catch (e) {}
+let moonsHeld = null;     // the session whose list a picked moon opened, until another is selected
+const moonKids = new Map(); // agent key: its own agents open (true) or closed (false)
+const kidsOpen = a => moonKids.has(a.session_key) ? moonKids.get(a.session_key) : !!kidNeeding(a);
 function moonList(d) {
   if (!opts.spawned || !d.moons?.length) return "";
-  const now = Date.now(), done = a => !!a.ended_at, flat = (as, deep = 0) => as.flatMap(a => [{ a, deep }, ...flat(a.kids, deep + 1)]);
-  const rows = flat([...d.moons].sort((a, b) => done(a) - done(b)));
+  const now = Date.now(), done = a => !!a.ended_at, flat = as => as.flatMap(a => [a, ...flat(a.kids)]);
   const num = { run: 0, wait: 0, error: 0, idle: 0, unknown: 0, over: 0 };
-  for (const { a } of rows) num[done(a) ? "over" : moonStop(a) || "run"]++;
-  return `<div class="moon-list"><div class="eyebrow">Spawned agents</div><p class="note">${[num.run && `${num.run} running`, num.wait && `${num.wait} waiting on you`, num.error && `${num.error} with an error`, num.idle && `${num.idle} idle`, num.unknown && `${num.unknown} in a state not known`, num.over && `${num.over} ended`].filter(Boolean).join(", ")}</p>
-    <ul class="list">${rows.map(({ a, deep }) => {
-      const stop = done(a) ? "" : moonStop(a), began = tms(a.started_at);
-      const state = done(a) ? `${moonEnded(a)} ${ago((now - tms(a.ended_at)) / 60000)}${began ? `, ran ${span(tms(a.ended_at) - began)}` : ""}`
-        : `${moonDoing(a)}${began ? `, started ${ago((now - began) / 60000)}` : ""}`;
-      return `<li class="moon-row ${done(a) ? `done ${moonEnded(a)}` : stop} ${moonPick === a.session_key ? "traced" : ""}" data-moon="${esc(a.session_key)}" style="--deep:${deep}"><span><i aria-hidden="true"></i>${esc(a.label || "Spawned agent")}</span><span class="moon-kind">${esc(a.kind || "")}</span><span class="sub">${esc(state)}</span></li>`;
-    }).join("")}</ul></div>`;
+  for (const a of flat(d.moons)) num[done(a) ? "over" : moonStop(a) || "run"]++;
+  const open = moonsHeld === d.id || (moonsSaved ? moonsSaved === "open" : num.run + num.wait + num.error > 0);
+  let n = 0;
+  const item = a => {
+    const stop = done(a) ? "" : moonStop(a), began = tms(a.started_at), k = esc(a.session_key);
+    const state = done(a) ? `${moonEnded(a)} ${ago((now - tms(a.ended_at)) / 60000)}${began ? `, ran ${span(tms(a.ended_at) - began)}` : ""}`
+      : `${moonDoing(a)}${began ? `, started ${ago((now - began) / 60000)}` : ""}`;
+    const name = `<i aria-hidden="true"></i>${esc(a.label || "Spawned agent")}`, kids = a.kids.length, id = `moon-kids-${n++}`, on = kids && kidsOpen(a);
+    return `<li class="moon-item"><div class="moon-row ${done(a) ? `done ${moonEnded(a)}` : stop} ${moonPick === a.session_key ? "traced" : ""}" data-moon="${k}">${kids
+      ? `<button type="button" class="conv-toggle" data-moon-kids="${k}" aria-expanded="${on}" aria-controls="${id}">${name}</button>`
+      : `<span class="moon-name">${name}</span>`}<span class="moon-kind">${esc(a.kind || "")}</span><span class="sub">${esc(state)}</span></div>${kids
+      ? `<ul class="list thread-list moon-kids" id="${id}"${on ? "" : " hidden"}>${a.kids.map(item).join("")}</ul>` : ""}</li>`;
+  };
+  return `<div class="moon-list"><button type="button" class="conv-toggle moon-head" data-moons aria-expanded="${open}" aria-controls="moon-body"><span class="eyebrow">Spawned agents</span></button><p class="note">${[num.run && `${num.run} running`, num.wait && `${num.wait} waiting on you`, num.error && `${num.error} with an error`, num.idle && `${num.idle} idle`, num.unknown && `${num.unknown} in a state not known`, num.over && `${num.over} ended`].filter(Boolean).join(", ")}</p>
+    <ul class="list moon-body" id="moon-body"${open ? "" : " hidden"}>${[...d.moons].sort((a, b) => done(a) - done(b)).map(item).join("")}</ul></div>`;
+}
+// Opens or closes a list under its chevron: the chevron turns now, the list eases open or shut.
+function disclose(b, el, open) {
+  if (!el) return;
+  b.setAttribute("aria-expanded", open);
+  el.getAnimations().forEach(a => a.cancel());
+  el.style.overflow = "";
+  if (open) { el.hidden = false; ease(el, "height", 0, el.scrollHeight); return; }
+  ease(el, "height", el.getBoundingClientRect().height, 0, () => { if (b.getAttribute("aria-expanded") === "false") el.hidden = true; });
 }
 
 // Dragging a picked session moves every picked session, keeping their spacing; each is pinned where it lands.
@@ -1674,7 +1701,7 @@ const selKey = s => !s ? "" : s.type === "node" ? `node:${s.d.id}` : s.type === 
 let fromDock = false;
 function select(s, from = null) {
   const same = shown !== null && selKey(s) === shown;
-  if (!same) { focusMsg.clear(); backTo = from; traced = null; moonPick = null; }
+  if (!same) { focusMsg.clear(); backTo = from; traced = null; moonPick = null; moonsHeld = null; }
   if (!same && shown !== null && !fromDock) setMachine(!s);
   const top = panel.scrollTop;
   selected = s;
@@ -2208,6 +2235,9 @@ function sessionPanel(d) {
   // ("unknown") may still be open in a terminal when it's reachable.
   const fwd = bringForward(d);
   const back = getBack(d);
+  // A redraw replaces the chevrons; one that had focus gets it back.
+  const had = panel.contains(document.activeElement) ? document.activeElement : null;
+  const refocus = had?.matches("[data-moons]") ? "[data-moons]" : had?.dataset.moonKids ? `[data-moon-kids="${CSS.escape(had.dataset.moonKids)}"]` : null;
   panel.innerHTML = `
     <div class="panel-head session-head"><div class="eyebrow">${providerOf(d.provider).name} session</div>
       <h2 class="with-mark">${titleBadge(d)}<span>${esc(label(d))}</span></h2>
@@ -2236,6 +2266,18 @@ function sessionPanel(d) {
       const p = other(l, d.id), k = key(l), open = openConv === k;
       return `<li class="conv"><button type="button" class="peer conv-toggle" data-conv="${esc(k)}" aria-expanded="${open}">${esc(p.id)}</button><span>${l.count} msgs</span>${rowAct(p)}<span class="sub">last ${ago(l.last)}${l.open ? " · reply owed by " + esc(l.open) : ""}</span>${open ? `<ul class="list thread-list">${threadItems(l)}</ul>` : ""}</li>`;
     }).join("")}</ul></div>` : ""}`;
+  if (refocus) panel.querySelector(refocus)?.focus({ preventScroll: true });
+  panel.querySelector("[data-moons]")?.addEventListener("click", e => {
+    const b = e.currentTarget, open = b.getAttribute("aria-expanded") !== "true";
+    moonsHeld = null; moonsSaved = open ? "open" : "closed";
+    try { localStorage.setItem("moon-list", moonsSaved); } catch (err) {}
+    disclose(b, panel.querySelector("#moon-body"), open);
+  });
+  panel.querySelectorAll("[data-moon-kids]").forEach(b => b.addEventListener("click", () => {
+    const open = b.getAttribute("aria-expanded") !== "true";
+    moonKids.set(b.dataset.moonKids, open);
+    disclose(b, document.getElementById(b.getAttribute("aria-controls")), open);
+  }));
   // A conversation opens in place under its row, closing any other; the panel redraws with it open or closed.
   // The redraw replaces the button, so a keyboard user (click detail 0) gets focus back on it.
   panel.querySelectorAll("[data-conv]").forEach(b => b.addEventListener("click", e => {
