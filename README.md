@@ -139,7 +139,7 @@ The pane on the left, headed **This machine**, lists your sessions as a tree: ea
 - Open or close a repository or a session's agents with its arrow, or every repository at once with the button beside the sort. Option-click a repository's arrow to open or close it with all its sessions' agents, or the button to open the whole tree; * opens every row at the level of the one in focus. The pane's heading, its counts and cards, this button and the sort stay at the top of the pane while the tree scrolls under them. A closed row still shows what needs you below it: a "!", an error, unread messages, or a reply owed.
 - Each session's row ends with its way back: **Show in terminal** or **Show in Claude** when its window can come forward, else a button that copies its command.
 - Click a session to select it on the map, or an agent to find it in its session's panel. Selecting a circle highlights its row, and hovering a row lights its circle. The arrow keys move through the tree and open and close rows.
-- The pane shows the sessions the map shows: **Last active** and **Unnamed sessions** apply to both. At its foot: how many sessions those settings hide, how many messages and conversations there are, and when the map last updated.
+- The pane shows the sessions the map shows: **Last active** and **Unnamed sessions** apply to both, and to its counts and cards. At its foot: how many sessions those settings hide, how many messages and conversations there are, and when the map last updated.
 
 Collapse the pane with the arrow on its edge, or drag the edge to change its width. On a phone, the pane is part of the bottom sheet (see below).
 
