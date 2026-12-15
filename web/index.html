@@ -24,6 +24,13 @@
   };
   apply();
 })();
+// How see-through the panes are: Opaque, Light or Strong (kept in localStorage "panes"; Strong unless the viewer
+// picked another). Set before first paint, like the theme.
+(() => {
+  let p = null;
+  try { p = localStorage.getItem("panes"); } catch (e) {}
+  document.documentElement.dataset.panes = ["opaque", "light", "strong"].includes(p) ? p : "strong";
+})();
 </script>
 <style>
 /* Layout: one-screen instrument. Header strip, force canvas filling the rest, detail panel docked right (bottom sheet on phones).
@@ -151,7 +158,10 @@ main.collapsed #resizer { cursor: default; }
 main.collapsed #resizer::after { display: none; }
 /* Sessions pane: This machine moves out of the side panel to a pane on the left, over a tree of
    repository > session > spawned agent. Wide screens only; a phone keeps This machine in the bottom sheet. */
-#left { width: var(--left-w, 320px); box-sizing: border-box; flex-shrink: 0; background: var(--color-surface); overflow-y: auto; padding: 18px 14px 18px max(14px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; min-height: 0; }
+/* The pane holds still and This machine scrolls inside it, so the pane's own background (see-through, below) stays
+   put behind the tree. */
+#left { width: var(--left-w, 320px); box-sizing: border-box; flex-shrink: 0; background: var(--color-surface); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+#mach { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 14px 18px max(14px, env(safe-area-inset-left, 0px)); }
 #left-resizer { flex-shrink: 0; width: 7px; cursor: col-resize; background: var(--color-surface); border-right: 1px solid var(--color-border); position: relative; touch-action: none; }
 #left-resizer::before { content: ""; position: absolute; top: 0; bottom: 0; left: -12px; right: -6px; }
 #left-resizer::after { content: ""; position: absolute; left: 2px; top: 50%; width: 2px; height: 32px; margin-top: -16px; border-radius: 1px; background: var(--color-border); }
@@ -169,7 +179,7 @@ main.left-shut #left { display: none; }
 #mach summary::before { content: ""; display: inline-block; width: 14px; height: 14px; flex: none; background: var(--color-text); -webkit-mask: var(--chevron) center / 14px no-repeat; mask: var(--chevron) center / 14px no-repeat; transition: transform 0.15s; }
 #mach[open] summary::before { transform: rotate(90deg); }
 #mach summary .host { text-transform: none; letter-spacing: normal; }
-#mach-body { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+#mach-body { display: flex; flex-direction: column; gap: 10px; }
 #mach .dock-title { margin: 0; font-size: var(--text-sm); }
 #mach-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 /* The cards are keycaps (variant C2 of the prototypes): sides lit from the upper left, a soft bevel with no drawn
@@ -187,9 +197,9 @@ main.left-shut #left { display: none; }
   --kc-soft-hi: #555b63; --kc-soft-lo: #1c1f23; --kc-soft-sh: rgba(0, 0, 0, 0.6); --kc-soft-blend: rgba(255, 255, 255, 0.04);
   --kc-soft-edge: rgba(0, 0, 0, 0.7); --kc-soft-dish: rgba(0, 0, 0, 0.28); --kc-soft-dish-lt: rgba(255, 255, 255, 0.05); }
 #mach-stats .stat, #mach-stats .stat.lit, #dock #mach-stats .stat, #dock #mach-stats .stat.lit {
-  --c: var(--color-text-dim); position: relative; min-height: 66px; padding: 0; border: 0; border-radius: 9px; background: none; box-shadow: none; transition: opacity var(--dur-fast); }
-#mach-stats .stat.lit.is-reach { --c: var(--color-success); }
-#mach-stats .stat.lit:is(.is-unread, .is-owed) { --c: var(--color-primary); }
+  --c: var(--color-text-dim); position: relative; min-height: 74px; padding: 0; border: 0; border-radius: 9px; background: none; box-shadow: none; transition: opacity var(--dur-fast); }
+#dock #mach-stats .stat.lit.is-reach, #mach-stats .stat.lit.is-reach { --c: var(--color-success); } /* #dock: past the reset above, which the sheet shares */
+#dock #mach-stats .stat.lit:is(.is-unread, .is-owed), #mach-stats .stat.lit:is(.is-unread, .is-owed) { --c: var(--color-primary); }
 #mach-stats .kbody { position: absolute; inset: 0; border-radius: 9px; pointer-events: none;
   background: conic-gradient(from -45deg at 47% 42%, var(--kc-side-t) 0 90deg, var(--kc-side-r) 90deg 180deg, var(--kc-side-b) 180deg 270deg, var(--kc-side-l) 270deg 360deg);
   box-shadow: 0 2px 4px var(--kc-drop), 0 0 0 0.5px var(--kc-soft-edge); }
@@ -200,12 +210,15 @@ main.left-shut #left { display: none; }
 #mach-stats .kface { display: block; height: 100%; border-radius: 6px;
   background: radial-gradient(130% 110% at 58% 62%, var(--kc-face-hi) 0%, var(--kc-face) 55%, color-mix(in srgb, var(--kc-face-lo) 60%, var(--kc-face)) 100%);
   box-shadow: inset 4px 6px 16px var(--kc-soft-dish), inset -3px -4px 14px var(--kc-soft-dish-lt), 0 0 3px 2px var(--kc-soft-blend); }
-/* What's printed on the key, and its two buttons, sit on the face and sink with it. */
+/* What's printed on the key, and its two buttons, sit on the face and sink with it. The count sits at a fixed spot
+   in the face's lower left, so every key's count lines up however its label wraps. The label takes the top, around
+   the light in the top right corner on a row of its own, so every label starts on the same line under it. */
 #mach-stats .stat-step { position: absolute; left: 6px; right: 8px; top: 5px; bottom: 11px; width: auto; height: auto; box-sizing: border-box;
-  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 3px 4px 2px 5px;
+  display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; padding: 3px 4px 2px 5px; text-align: left;
   border: 0; border-radius: 6px; background: none; color: inherit; transition: transform var(--dur-fast) var(--ease-out); }
-#mach-stats .stat-step span { order: -1; font-size: 0.64rem; line-height: 1.2; letter-spacing: -0.01em; color: var(--color-text-mid); }
-#mach-stats .stat-step b { display: flex; align-items: center; gap: 6px; font-size: var(--text-lg); line-height: 1; }
+#mach-stats .stat-step span { display: block; font-size: 0.64rem; line-height: 1.2; letter-spacing: -0.01em; color: var(--color-text-mid); }
+#mach-stats .stat-step b { position: absolute; left: 5px; bottom: 3px; font-size: var(--text-lg); line-height: 1; }
+#mach-stats .stat-step .led { display: block; margin: 0 0 3px auto; } /* its own row, so every label starts on the same line */
 #mach-stats .led { width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 0 5px var(--c); }
 #mach-stats .is-owed .led { box-sizing: border-box; background: transparent; border: 1.5px dashed var(--c); box-shadow: 0 0 3px var(--c); }
 #mach-stats .stat:not(.lit) .led { background: var(--kc-face-lo); border: 0; box-shadow: inset 1px 1px 1px rgba(0, 0, 0, 0.35); }
@@ -228,11 +241,26 @@ main.left-shut #left { display: none; }
 #mach-stats .stat.lit:has(.stat-step:disabled) .stat-step { opacity: 0.6; } /* none of its sessions on the map */
 /* Fingers: the funnel is a bigger target in the key's lower corner, beside the count. */
 @media (pointer: coarse) {
-  #mach-stats .stat { min-height: 76px; }
+  #mach-stats .stat { min-height: 82px; }
   #mach-stats .stat-funnel { min-width: 36px; min-height: 36px; bottom: 9px; right: 6px; }
 }
 .tree-tools { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-.tree-tools select { width: 8.5rem; }
+.tree-tools select { width: 8.5rem; margin-left: auto; }
+/* The pane's header, from its title to the sort, stays at the top of the pane (or the phone's sheet) while the tree
+   scrolls under it, on the pane's own surface; a see-through pane blurs the rows under it instead (see Panes below).
+   Two sticky parts, since a summary must stay its details' own child: the title, then the count, cards and tools
+   (.tree-head) right under it. map.js sets their offsets on the scroller: --stick-top, minus its top padding, so
+   nothing shows above the title, and --head-top, under the title. */
+#mach > summary, #dock > summary { position: sticky; top: var(--stick-top, 0px); z-index: 3; background: var(--color-surface);
+  margin-top: var(--stick-top, 0px); padding-top: calc(-1 * var(--stick-top, 0px)); padding-bottom: 10px; }
+#mach > summary { margin-inline: -14px; padding-inline: 14px; }
+#mach-body { margin-top: 0; }
+.tree-head { position: sticky; top: var(--head-top, 0px); z-index: 2; display: flex; flex-direction: column; gap: 10px;
+  margin: 0 -14px; padding: 0 14px 8px; background: var(--color-surface); }
+#dock .tree-head { margin: 0; padding: 0 0 8px; } /* the sheet has no side padding to reach into: wider, it would scroll sideways */
+#tree-flip { width: var(--ctl-h); height: var(--ctl-h); padding: 0; justify-content: center; color: var(--color-text-mid); }
+#tree-flip:hover { color: var(--color-primary); }
+#tree-flip[aria-pressed="true"] { color: var(--color-primary); background: var(--color-primary-light); border-color: var(--color-primary); }
 #tree-all { width: var(--ctl-h); height: var(--ctl-h); padding: 0; justify-content: center; color: var(--color-text-mid); }
 #tree-all:hover { color: var(--color-primary); }
 #tree-all .plus { display: none; } /* a minus collapses all; a plus, once all are closed, expands them */
@@ -724,6 +752,44 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
   .zoombar #z-reset { border-left: 0; }
   .mapctl { bottom: calc(var(--target-min) / 2 + 4px); } /* the toggle's hit area rises half --target-min above the sizer, then a 4px gap */
 }
+/* Panes over the map (wide screens): the map (stage, svg, waves) fills main, under both panes, which float over it.
+   The panes keep their places in main's row; the side panel's sizer takes the slack (margin-left: auto), so it and
+   the panel still sit at the right. map.js keeps fit, centre and recentring to the strip between the panes
+   (viewRect) and sets --view-l / --view-r, the panes' widths over the map, for the map's own controls.
+   [data-panes] on <html> (View options, Panes) sets how see-through they are: opaque, light or strong, which lets
+   the map show through, blurred. A phone keeps its bottom sheet beside the map. */
+@media (min-width: 761px) {
+  main { position: relative; }
+  #stage { position: absolute; inset: 0; z-index: 0; }
+  #left, #left-resizer, #resizer, aside { position: relative; z-index: 1; }
+  #resizer { margin-left: auto; }
+  /* The map's controls keep to the strip between the panes, wrapping there when it's narrow (the zoom bar above
+     the pin bar, as on a phone); only the bars themselves take clicks. */
+  .mapctl { left: calc(var(--view-l, 0px) + 12px); right: calc(var(--view-r, 0px) + 12px); flex-wrap: wrap-reverse; justify-content: flex-end; pointer-events: none; }
+  .mapctl > * { pointer-events: auto; }
+  .filterctl.corner { right: calc(var(--view-r, 0px) + 12px); }
+  .hint { left: calc(var(--view-l, 0px) + 16px); right: calc(var(--view-r, 0px) + 400px); }
+  main.strip-narrow .hint { display: none; }
+  .empty { left: var(--view-l, 0px); right: var(--view-r, 0px); }
+  :root { --pane-a: 100%; --pane-blur: 0px; --pane-sat: 1; }
+  [data-panes="light"] { --pane-a: 72%; --pane-blur: 10px; --pane-sat: 1.3; }
+  [data-panes="strong"] { --pane-a: 50%; --pane-blur: 22px; --pane-sat: 1.6; }
+  [data-theme="dark"][data-panes="light"] { --pane-a: 70%; }
+  [data-theme="dark"][data-panes="strong"] { --pane-a: 55%; }
+  /* The two panes take their glass from a layer behind their contents rather than from themselves: an element with a
+     backdrop-filter is where its descendants' backdrops stop, so the sticky blocks inside couldn't blur the rows
+     scrolling under them. The sizers have no such blocks and carry it themselves. */
+  #left, aside { background: transparent; }
+  #left::before, aside::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+  #left::before, aside::before, #left-resizer, #resizer {
+    background: color-mix(in srgb, var(--color-surface) var(--pane-a), transparent);
+    -webkit-backdrop-filter: blur(var(--pane-blur)) saturate(var(--pane-sat)); backdrop-filter: blur(var(--pane-blur)) saturate(var(--pane-sat)); }
+  [data-panes="opaque"] #left::before, [data-panes="opaque"] aside::before, [data-panes="opaque"] #left-resizer, [data-panes="opaque"] #resizer { -webkit-backdrop-filter: none; backdrop-filter: none; } /* not :is(), which can't hold a ::before */
+  /* The sticky blocks (the session's title; the cards and the tree's tools): no slab of solid surface on a
+     see-through pane; what scrolls under them is blurred instead. */
+  :root:not([data-panes="opaque"]) :is(#left .tree-head, #mach > summary) { background: transparent; -webkit-backdrop-filter: blur(var(--pane-blur)); backdrop-filter: blur(var(--pane-blur)); }
+  :root:not([data-panes="opaque"]) #panel .panel-head { background: transparent; -webkit-backdrop-filter: blur(var(--pane-blur)); backdrop-filter: blur(var(--pane-blur)); }
+}
 @media (prefers-reduced-motion: reduce) {
   .flow { animation: none; }
   .lg-flow { animation: none; }
@@ -790,6 +856,12 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7a4.5 4.5 0 1 0 1.32-3.18"/><path d="M2.5 1.75v2.5H5"/></svg>Reset to defaults</button></p>
           </div>
         </section>
+        <section>
+          <p class="eyebrow">Panes</p>
+          <div class="seg" id="panes" role="group" aria-label="Panes">
+            <button type="button" data-panes="opaque" title="Solid panes over the map">Opaque</button><button type="button" data-panes="light" title="The map shows faintly through the panes">Light</button><button type="button" data-panes="strong" title="The map shows through the panes, blurred">Strong</button>
+          </div>
+        </section>
         <p class="vo-foot" aria-label="Versions"><span id="ver-map">map <b>–</b></span><span id="ver-kaiusap" hidden>kaiusap <b>–</b></span></p>
       </div>
     </div>
@@ -802,6 +874,7 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
     <details id="mach" open>
       <summary id="mach-title">This machine</summary>
       <div id="mach-body">
+        <div class="tree-head">
         <p class="dock-title" id="mach-count"></p>
         <div class="stats" id="mach-stats" role="group" aria-label="Summary"></div>
         <div class="tree-tools">
@@ -809,6 +882,8 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
           <select id="tree-sort" aria-label="Sort">
             <option value="active">Last active</option><option value="name">Name</option><option value="started">Started</option><option value="harness">Harness</option>
           </select>
+          <button type="button" id="tree-flip" class="icon" aria-pressed="false" aria-label="Reverse the order" title="Most recent first"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 11.5v-9M2.25 4.75L4.5 2.5l2.25 2.25M9.5 2.5v9M7.25 9.25L9.5 11.5l2.25-2.25"/></svg></button>
+        </div>
         </div>
         <ul id="tree" class="tree" role="tree" aria-label="Sessions by repository"></ul>
         <p class="note" id="tree-foot"></p>
