@@ -2719,10 +2719,10 @@ const narrow = () => matchMedia("(max-width: 760px)").matches;
 function setPanel(px, save = true) {
   const m = mainEl.getBoundingClientRect(), tall = narrow();
   const v = tall ? Math.max(120, Math.min(m.height - 160, px)) : Math.max(260, Math.min(Math.min(760, m.width - 280), px));
-  document.documentElement.style.setProperty(tall ? "--panel-h" : "--panel-w", v + "px");
+  holdMap(() => document.documentElement.style.setProperty(tall ? "--panel-h" : "--panel-w", v + "px"));
   if (save) try { localStorage.setItem(tall ? "panel-h" : "panel-w", v); } catch (e) {}
 }
-// While the sizer is dragged, the map doesn't re-run its layout on every step: once, when it's let go.
+// While the sizer is dragged, the map isn't laid out again; it keeps its middle in the middle (holdMap).
 let sizing = false;
 try {
   const w = localStorage.getItem("panel-w"), h = localStorage.getItem("panel-h");
@@ -2744,18 +2744,43 @@ toggleBtn.addEventListener("dblclick", e => e.stopPropagation());
 // as the panel, so its contents keep their layout while the map grows. The map settles once, at the end.
 let panelAnim = null;
 function slidePanel(c, save = true) {
-  if (reduced) { setCollapsed(c, save); return; }
-  const prop = narrow() ? "marginBottom" : "marginRight";
+  if (reduced) { holdMap(() => setCollapsed(c, save)); return; }
+  if (!narrow()) return slideRight(c, save);
+  const prop = "marginBottom";
   const cur = panelAnim ? parseFloat(getComputedStyle(asideEl)[prop]) || 0 : null;
   panelAnim?.cancel();
   if (!c) setCollapsed(false, save); // shown before it slides in, so it can be measured
-  const size = narrow() ? asideEl.getBoundingClientRect().height : asideEl.getBoundingClientRect().width;
+  const size = asideEl.getBoundingClientRect().height;
   toggleBtn.setAttribute("aria-expanded", String(!c));
   toggleBtn.classList.toggle("shut", c);
   sizing = true;
   panelAnim = asideEl.animate([{ [prop]: (cur ?? (c ? 0 : -size)) + "px" }, { [prop]: (c ? -size : 0) + "px" }], { duration: 220, easing: easeOut() });
   // The map stays where it is: no new layout once the panel is in or out, which would set every session drifting.
   panelAnim.onfinish = () => { panelAnim = null; if (c) setCollapsed(true, save); resize(); sizing = false; };
+}
+// On a wide screen the panel slides out of the right edge frame by frame, so the map can keep its middle in the
+// middle (holdMap) in the same frame; a CSS animation would leave it a frame behind. The map isn't laid out again.
+function slideRight(c, save) {
+  const cur = panelAnim ? parseFloat(asideEl.style.marginRight) || 0 : null;
+  panelAnim?.cancel();
+  if (!c) setCollapsed(false, save); // shown before it slides in, so it can be measured
+  const size = asideEl.getBoundingClientRect().width;
+  const from = cur ?? (c ? 0 : -size), to = c ? -size : 0, t0 = performance.now();
+  if (!c) asideEl.style.marginRight = from + "px";
+  toggleBtn.setAttribute("aria-expanded", String(!c));
+  toggleBtn.classList.toggle("shut", c);
+  sizing = true;
+  let f = 0;
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / 220), e = 1 - Math.pow(1 - k, 3);
+    holdMap(() => { asideEl.style.marginRight = from + (to - from) * e + "px"; });
+    if (k < 1) { f = requestAnimationFrame(tick); return; }
+    panelAnim = null;
+    holdMap(() => { asideEl.style.marginRight = ""; if (c) setCollapsed(true, save); });
+    resize(); sizing = false;
+  };
+  panelAnim = { cancel: () => cancelAnimationFrame(f) };
+  f = requestAnimationFrame(tick);
 }
 toggleBtn.addEventListener("click", () => slidePanel(!mainEl.classList.contains("collapsed")));
 try { setCollapsed(localStorage.getItem("panel-collapsed") === "1"); } catch (e) { setCollapsed(false); }
@@ -2772,7 +2797,6 @@ resizer.addEventListener("pointerdown", e => {
     if (last !== null) setPanel(at(ev));
     resizer.classList.remove("active"); sizing = false;
     ["pointermove", "pointerup", "pointercancel"].forEach((t, i) => resizer.removeEventListener(t, i ? up : move));
-    if (nodes.length) sim.alpha(0.3).restart();
   };
   resizer.addEventListener("pointermove", move); resizer.addEventListener("pointerup", up); resizer.addEventListener("pointercancel", up);
 });
@@ -2783,7 +2807,7 @@ resizer.addEventListener("keydown", e => {
   if (narrow() && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); setPanel(r.height + (e.key === "ArrowUp" ? step : -step)); }
 });
 resizer.addEventListener("dblclick", () => {
-  if (mainEl.classList.contains("collapsed")) return; document.documentElement.style.removeProperty(narrow() ? "--panel-h" : "--panel-w"); try { localStorage.removeItem(narrow() ? "panel-h" : "panel-w"); } catch (e) {} });
+  if (mainEl.classList.contains("collapsed")) return; holdMap(() => document.documentElement.style.removeProperty(narrow() ? "--panel-h" : "--panel-w")); try { localStorage.removeItem(narrow() ? "panel-h" : "panel-w"); } catch (e) {} });
 
 // ---------- sessions pane ----------
 // This machine, moved out of the side panel to a pane on the left, over every session as a tree: repository >
@@ -2966,14 +2990,12 @@ function foldedLine() {
 miniEl.addEventListener("click", e => { if (e.target.closest("[data-open-machine]")) setMachine(true); });
 matchMedia("(max-width: 760px)").addEventListener("change", () => { placeMachine(); renderDock(); renderMachine(); });
 const leftToggle = document.getElementById("left-toggle");
-// The pane slides in and out of the left edge, as the side panel does on the right. The map's left edge moves with
-// it, so the map is shifted back by the same amount each frame: the sessions stay where they are on screen.
+// The pane slides in and out of the left edge, as the side panel does on the right. Each change of its width keeps
+// the middle of the map in the middle (recentre), in the same frame.
 let leftAnim = null;
 function holdMap(step) {
-  const x0 = stageEl.getBoundingClientRect().left;
   step();
-  const dx = stageEl.getBoundingClientRect().left - x0;
-  if (dx) svg.call(zoom.translateBy, -dx / d3.zoomTransform(svg.node()).k, 0);
+  recentre();
 }
 function slideLeft(shut) {
   const w = leftEl.getBoundingClientRect().width || parseFloat(getComputedStyle(leftEl).width) || 300;
@@ -3044,7 +3066,18 @@ placeMachine();
 const stage = document.getElementById("stage");
 // Re-layout only when the map's size really changes; the observer also fires once on load,
 // and a restart then would undo the restored layout.
+// When the map's width changes (a pane opening, closing or resized, or the window), the map slides sideways by half
+// the change, so what was in the middle of it stays in the middle; its zoom stays as it is. Not on a phone, whose
+// panel opens from the bottom.
+let stageW = null;
+function recentre() {
+  const w = stageEl.getBoundingClientRect().width, was = stageW;
+  stageW = w;
+  if (was == null || narrow() || Math.abs(w - was) < 0.5) return;
+  svg.call(zoom.translateBy, (w - was) / 2 / d3.zoomTransform(svg.node()).k, 0);
+}
 function resize() {
+  recentre();
   const r = stage.getBoundingClientRect();
   const w = Math.max(300, r.width), h = Math.max(260, r.height);
   if (Math.abs(w - W) < 2 && Math.abs(h - H) < 2) return;
