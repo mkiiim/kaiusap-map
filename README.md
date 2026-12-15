@@ -154,7 +154,7 @@ The panel on the right shows what you've selected. With nothing selected, it sho
 - Its handle, name, folder, where it runs (in tmux, outside tmux, or in an app such as Claude), unread count, and whether it owes a reply.
 - The harness and version it's running, and how much of its context it has used.
 - Any handles it held before, under **Formerly**.
-- The agents it has spawned, such as subagents: what each is doing, or how it ended. On the map, those still under way are small moons circling the session. Needs kAIusap 0.6.0 or later, and OpenCode 2 isn't covered.
+- The agents it has spawned, such as subagents: what each is doing, or how it ended, in a list that opens and closes. On the map, those still under way are small moons circling the session. Needs kAIusap 0.6.0 or later, and OpenCode 2 isn't covered.
 - Its **Conversations**, each opening in place to show its threads.
 
 Collapse the panel when you don't need it, or drag its edge to change its size.
