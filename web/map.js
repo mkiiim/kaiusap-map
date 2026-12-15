@@ -283,13 +283,13 @@ function groupForce(k) {
   return force;
 }
 
-// Last active (the funnel in the canvas controls): show only sessions and conversations active within a range. kaiusap gives no
+// Last active (the clock in the canvas controls, and its twin in the sessions pane): show only sessions and conversations active within a range. kaiusap gives no
 // "last active" time, so a session's is the newest of its last reply (context.at), its newest message either
 // way, and now while a turn runs or waits. A session that's running (kaiusap reports its activity, or it's in a
 // terminal), owes a reply or has unread mail always shows: those are the ones to act on. A session with no
 // time at all shows only under All. A conversation
 // shows when its newest message is in range or a reply is still owed. Kept in this browser.
-// Each range: its minutes, its words ("in the last …") and its short form, beside the funnel.
+// Each range: its minutes, its words ("in the last …") and its short form, beside the canvas's clock.
 const RANGES = { day: [1440, "24 hours", "24 h"], "3d": [4320, "3 days", "3 d"], week: [10080, "week", "1 wk"], month: [43200, "month", "1 mo"], all: [Infinity, "", ""] };
 let range = "all", filterPlaced = false; // filterPlaced: placeFilter (below) is ready
 try { const r = localStorage.getItem("range"); if (Object.hasOwn(RANGES, r)) range = r; } catch (e) {}
@@ -319,7 +319,7 @@ function visible() {
   vLinks = links.filter(l => ids.has(l.source.id ?? l.source) && ids.has(l.target.id ?? l.target)
     && (l.open || l.last <= lim || (near && touches(l))));
 }
-// The panel's choices and count, and the funnel: lit, with the range beside it, while one is set.
+// The panel's choices and count, and both clocks: lit while a range is set, the canvas's with the range beside it.
 function showRange() {
   document.querySelectorAll("#range [data-range]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.range === range)));
   // All already shows every connection: the box is ticked and greyed there, and comes back as it was on a range.
@@ -327,10 +327,12 @@ function showRange() {
   const on = range !== "all", btn = document.getElementById("btn-filter"), lab = document.getElementById("filter-label");
   const what = on ? `Showing ${vNodes.length} of ${vBase.length} sessions, those active in ${rangeWords()}${opts.near ? " and the sessions they've talked to" : ""}.`
     : `Showing all ${vBase.length} sessions.`;
-  btn.classList.toggle("on", on);
   lab.hidden = !on; lab.textContent = on ? RANGES[range][2] : "";
-  btn.title = `Filter by when sessions were last active. ${what}`;
-  btn.setAttribute("aria-label", btn.title);
+  for (const b of [btn, document.getElementById("tree-range")]) {
+    b.classList.toggle("on", on);
+    b.title = `Filter by when sessions were last active. ${what}`;
+    b.setAttribute("aria-label", b.title);
+  }
   document.getElementById("filter-count").textContent = `${vNodes.length} of ${vBase.length} sessions shown`;
   if (filterPlaced) placeFilter(); // the label's width can change whether it fits
 }
@@ -1958,9 +1960,11 @@ function orderControl() {
 panel.addEventListener("click", e => {
   const c = e.target.closest("[data-copy]");
   if (c) {
+    // Each copy button names what it copies (data-label); the command's says "Copy command".
+    const label = c.dataset.label || "Copy command", title = c.title;
     navigator.clipboard?.writeText(c.dataset.copy).then(() => {
       c.innerHTML = COPIED_ICON; c.title = "Copied"; c.setAttribute("aria-label", "Copied");
-      setTimeout(() => { c.innerHTML = COPY_ICON; c.title = "Copy"; c.setAttribute("aria-label", "Copy command"); }, 1200);
+      setTimeout(() => { c.innerHTML = COPY_ICON; c.title = title; c.setAttribute("aria-label", label); }, 1200);
     }, () => {});
     return;
   }
@@ -2239,11 +2243,11 @@ function contextRow(d) {
   const sub = `${c.model ? esc(c.model) : ""}${asOf}`.replace(/^ · /, "");
   if (c.limit_source === "provider" && c.limit > 0) {
     const pct = Math.min(100, Math.round(c.used / c.limit * 100));
-    return `<dt>Context</dt><dd>${ktok(c.used)} of ${ktok(c.limit)} tokens (${pct}%)
+    return `<dt>Context</dt><dd class="readout">${ktok(c.used)} of ${ktok(c.limit)} tokens (${pct}%)
       <span class="meter" role="meter" aria-valuemin="0" aria-valuemax="${c.limit}" aria-valuenow="${c.used}" aria-label="Context in use"><span style="width:${pct}%"></span></span>
       <span class="ctx-sub">${sub}</span></dd>`;
   }
-  return `<dt>Context</dt><dd title="The provider doesn't report this session's context limit, so there's no meter.">${ktok(c.used)} tokens<span class="ctx-sub">${sub}</span></dd>`;
+  return `<dt>Context</dt><dd class="readout" title="The provider doesn't report this session's context limit, so there's no meter.">${ktok(c.used)} tokens<span class="ctx-sub">${sub}</span></dd>`;
 }
 function sessionPanel(d) {
   const mine = links.filter(l => l.source === d || l.target === d).sort((a, b) => order === "newest" ? a.last - b.last : b.last - a.last);
@@ -2269,14 +2273,14 @@ function sessionPanel(d) {
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>
       <dt>Directory</dt><dd>${esc(d.dir)}</dd>
-      <dt>Status</dt><dd${d.activity?.observed_at ? ` title="Activity as of ${esc(new Date(d.activity.observed_at).toLocaleTimeString())}"` : ""}>${esc(statusText(d))}</dd>
+      <dt>Status</dt><dd class="readout"${d.activity?.observed_at ? ` title="Activity as of ${esc(new Date(d.activity.observed_at).toLocaleTimeString())}"` : ""}>${esc(statusText(d))}</dd>
       ${runningText(d) ? `<dt>Harness</dt><dd title="The app and version running this session now, which can be older than the version installed">${esc(runningText(d))}</dd>` : ""}
       ${d.former?.length ? `<dt>Formerly</dt><dd title="Handles this session held before; their messages are drawn here, under the names they were sent to">${d.former.map(formerText).join(", ")}</dd>` : ""}
       ${contextRow(d)}
       ${d.where ? `<dt>Where</dt><dd>${esc(whereText(d) || d.where)}</dd>` : ""}
       ${panes.length ? `<dt>tmux</dt><dd>${panes.map(p => `${esc(p.tmux_session)} (${p.attached ? "attached" : "detached"}${p.trusted === false ? ", not yet trusted" : ""})`).join("<br>")}</dd>` : ""}
-      <dt>Unread</dt><dd>${d.unread}</dd>
-      ${d.session_key ? `<dt>Session</dt><dd>${esc(d.session_key)}</dd>` : ""}
+      <dt>Unread</dt><dd class="readout">${d.unread}</dd>
+      ${d.session_key ? `<dt>Session</dt><dd class="with-copy"><span>${esc(d.session_key)}</span>${d.session_id ? `<button type="button" class="icon kv-copy" data-copy="${esc(d.session_id)}" data-label="Copy session id" aria-label="Copy session id" title="Copy session id: ${esc(d.session_id)}">${COPY_ICON}</button>` : ""}</dd>` : ""}
       ${d.owes ? `<dt>Owes</dt><dd>a reply to ${esc(links.find(l => l.open === d.id) ? other(links.find(l => l.open === d.id), d.id).id : "")}</dd>` : ""}
     </dl>
     ${moonList(d)}
@@ -2772,19 +2776,28 @@ document.addEventListener("keydown", e => {
 showZoom(d3.zoomTransform(svg.node()).k);
 
 // ---------- filter panel ----------
-// The funnel's panel, a disclosure like View options: closes on Escape, an outside click or focus leaving it.
+// The clock's panel, a disclosure like View options: closes on Escape, an outside click or focus leaving it. The
+// sessions pane's clock opens the same panel, moved under it, so the two can't disagree: one range, one panel.
 const filterBtn = document.getElementById("btn-filter"), filterEl = document.getElementById("filter");
-const inFilter = el => el?.closest?.("#filter, #btn-filter");
-function setFilter(open, refocus) {
+const treeRangeBtn = document.getElementById("tree-range"), filterHome = filterEl.parentElement;
+let filterOwner = filterBtn; // the clock the panel is open from
+const inFilter = el => el?.closest?.("#filter, #btn-filter, #tree-range");
+function setFilter(open, refocus, owner = filterOwner) {
+  if (open && owner !== filterOwner) {
+    // Under the pane's tools, or back beside the canvas's clock (wherever placeFilter has put it).
+    (owner === treeRangeBtn ? treeRangeBtn.closest(".tree-tools") : filterHome).appendChild(filterEl);
+    filterOwner = owner;
+  }
   filterEl.hidden = !open;
-  filterBtn.setAttribute("aria-expanded", String(open));
+  for (const b of [filterBtn, treeRangeBtn]) b.setAttribute("aria-expanded", String(open && b === filterOwner));
   if (open) filterEl.querySelector('[aria-pressed="true"]')?.focus();
-  else if (refocus) filterBtn.focus();
+  else if (refocus) filterOwner.focus();
 }
-filterBtn.addEventListener("click", () => setFilter(filterEl.hidden));
-// The funnel goes last in the canvas's control row while the row has room for it; otherwise (a narrow phone,
+for (const b of [filterBtn, treeRangeBtn])
+  b.addEventListener("click", () => setFilter(filterEl.hidden || filterOwner !== b, false, b));
+// The clock goes last in the canvas's control row while the row has room for it; otherwise (a narrow phone,
 // where the other seven already fill the row) it sits alone in the canvas's top right corner. Checked whenever
-// the canvas changes size or the funnel's label does: put it in the row, and move it out if it wrapped.
+// the canvas changes size or the clock's label does: put it in the row, and move it out if it wrapped.
 const ctlRow = document.querySelector(".mapctl"), filterCtl = document.getElementById("filterctl");
 function placeFilter() {
   if (filterCtl.parentElement !== ctlRow) { ctlRow.insertBefore(filterCtl, document.getElementById("key")); filterCtl.classList.remove("corner"); }
@@ -3250,7 +3263,7 @@ function recentre() {
   mainEl.classList.toggle("strip-narrow", v.x1 - v.x0 < 720);
   if (mainEl.style.getPropertyValue("--view-l") !== vl || mainEl.style.getPropertyValue("--view-r") !== vr) {
     mainEl.style.setProperty("--view-l", vl); mainEl.style.setProperty("--view-r", vr);
-    // The funnel's room in the control row changed with the strip, which the stage's own observer doesn't see.
+    // The clock's room in the control row changed with the strip, which the stage's own observer doesn't see.
     if (filterPlaced) placeFilter();
   }
   if (was == null || narrow() || Math.abs(c - was) < 0.5) return;
@@ -3261,8 +3274,18 @@ function resize() {
   const v = viewRect();
   const w = Math.max(300, v.x1 - v.x0), h = Math.max(260, v.y1 - v.y0);
   if (Math.abs(w - W) < 2 && Math.abs(h - H) < 2) return;
+  // Places are kept from the map's centre (W/2, H/2), where the physics pulls too. Move every session, pinned or
+  // not, with the centre, and the view back by as much, so nothing moves on screen and a pinned session keeps its
+  // place from the centre: else a pane resized before a reload left pins half the change out of place.
+  const dx = (w - W) / 2, dy = (h - H) / 2;
   W = w; H = h;
-  if (nodes.length && !sizing) sim.alpha(0.3).restart();
+  if (!nodes.length) return;
+  for (const n of nodes) {
+    if (n.x != null) { n.x += dx; n.y += dy; }
+    if (n.fx != null) { n.fx += dx; n.fy += dy; }
+  }
+  svg.call(zoom.translateBy, -dx, -dy);
+  ticked();
 }
 { const ro = new ResizeObserver(resize); [stage, asideEl, leftEl].forEach(el => ro.observe(el)); }
 resize();
