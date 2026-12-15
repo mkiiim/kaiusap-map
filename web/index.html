@@ -36,7 +36,7 @@
 /* Layout: one-screen instrument. Header strip, force canvas filling the rest, detail panel docked right (bottom sheet on phones).
    Colours, type and spacing come from kaiusap-DS (web/tokens/, copied byte-identical; README "Design system"). */
 [data-theme="dark"] { color-scheme: dark; }
-html, body { height: 100%; }
+html, body { height: 100%; margin: 0; } /* the map fills the window: no default 8px margin round the page */
 html { touch-action: manipulation; } /* no wait for a double-tap zoom, so a tap answers at once */
 body {
   background: var(--color-bg); color: var(--color-text); font-family: var(--font-body);
