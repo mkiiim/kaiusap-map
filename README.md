@@ -134,10 +134,9 @@ The **Key** button, at the end of the zoom bar, explains every mark, as does the
 
 The pane on the left, headed **This machine**, lists your sessions as a tree: each repository, its sessions, and the agents each session has spawned.
 
-- At the top: how many named sessions you have and in how many repositories, and four cards counting sessions that are reachable, have unread messages, owe a reply, or have no handle. Click a card to show only those sessions; click it again to show them all.
-- Filter by a session's handle, name, folder, harness or repository, or an agent's task. A match keeps its session and repository in view.
+- At the top: how many named sessions you have and in how many repositories, and four cards counting sessions that are reachable, have unread messages, owe a reply, or have no handle. Click a card to step through those sessions on the map one at a time. Click the funnel beside its number to list only those sessions in the tree; the other cards grey out until you click it again.
 - Sort by when sessions were last active, by name, by harness, or by when they started (once kAIusap reports it). Sorting happens within each repository, and repositories follow their sessions. Rows slide to their new places as the order changes.
-- Open or close a repository or a session's agents with its arrow. A closed row still shows what needs you below it: a "!", an error, unread messages, or a reply owed.
+- Open or close a repository or a session's agents with its arrow, or every repository at once with the button beside the sort. A closed row still shows what needs you below it: a "!", an error, unread messages, or a reply owed.
 - Each session's row ends with its way back: **Show in terminal** or **Show in Claude** when its window can come forward, else a button that copies its command.
 - Click a session to select it on the map, or an agent to find it in its session's panel. Selecting a circle highlights its row, and hovering a row lights its circle. The arrow keys move through the tree and open and close rows.
 - The pane shows the sessions the map shows: **Last active** and **Unnamed sessions** apply to both. At its foot: how many sessions those settings hide, how many messages and conversations there are, and when the map last updated.
