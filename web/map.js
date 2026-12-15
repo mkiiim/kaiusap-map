@@ -3261,8 +3261,18 @@ function resize() {
   const v = viewRect();
   const w = Math.max(300, v.x1 - v.x0), h = Math.max(260, v.y1 - v.y0);
   if (Math.abs(w - W) < 2 && Math.abs(h - H) < 2) return;
+  // Places are kept from the map's centre (W/2, H/2), where the physics pulls too. Move every session, pinned or
+  // not, with the centre, and the view back by as much, so nothing moves on screen and a pinned session keeps its
+  // place from the centre: else a pane resized before a reload left pins half the change out of place.
+  const dx = (w - W) / 2, dy = (h - H) / 2;
   W = w; H = h;
-  if (nodes.length && !sizing) sim.alpha(0.3).restart();
+  if (!nodes.length) return;
+  for (const n of nodes) {
+    if (n.x != null) { n.x += dx; n.y += dy; }
+    if (n.fx != null) { n.fx += dx; n.fy += dy; }
+  }
+  svg.call(zoom.translateBy, -dx, -dy);
+  ticked();
 }
 { const ro = new ResizeObserver(resize); [stage, asideEl, leftEl].forEach(el => ro.observe(el)); }
 resize();
