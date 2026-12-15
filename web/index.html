@@ -306,7 +306,7 @@ main.left-shut #left { display: none; }
 .t-row.dim .t-name { color: var(--color-text-mid); }
 .t-group > .t-row { min-height: 28px; margin-top: 8px; }
 .t-group:first-child > .t-row { margin-top: 0; }
-.t-group > .t-row .t-name { font-weight: 600; font-size: var(--text-sm); color: var(--color-text); }
+.t-group > .t-row .t-name { font-weight: 300; font-size: var(--text-sm); color: var(--color-text); }
 .t-tw { width: 16px; height: 16px; background: var(--color-text-mid); -webkit-mask: var(--chevron) center / 14px no-repeat; mask: var(--chevron) center / 14px no-repeat; transition: transform 0.15s; }
 [aria-expanded="true"] > .t-row > .t-tw { transform: rotate(90deg); }
 .t-tw.none { visibility: hidden; }
@@ -317,7 +317,7 @@ main.left-shut #left { display: none; }
 .t-dot.agent.wait { background: var(--color-secondary); }
 .t-dot.agent.error { background: var(--color-danger); }
 .t-dot.agent.done, .t-dot.agent.idle, .t-dot.agent.unknown { background: none; box-shadow: inset 0 0 0 1px var(--color-text-mid); }
-.t-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); }
+.t-name { font-family: var(--font-mono); font-weight: 200; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); }
 .t-signs { display: flex; gap: 3px; }
 .t-sign { min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; display: inline-grid; place-content: center; font: 600 9px/1 var(--font-mono); }
 .t-sign.wait { background: var(--color-secondary); color: var(--color-text-on-secondary); }
@@ -415,6 +415,10 @@ aside h2 { font-family: var(--font-display); font-size: 1.15rem; margin: 0; font
 aside h2.with-mark { display: flex; align-items: center; gap: 8px; }
 aside h2.with-mark .title-mark { flex: none; overflow: visible; }
 aside h2.with-mark > span { min-width: 0; }
+/* The right pane's monospaced text is ExtraLight, as the sessions pane's names are, but for what shows a state or a
+   reading (the status pill; Status, Unread and Context, marked .readout): ExtraLight's strokes are under a pixel at
+   these sizes, too faint to read at a glance, so those stay Regular. */
+aside :is(h2, .eyebrow, .kv dd:not(.readout), .list .preview-from, .list .sub, .moon-row .moon-kind, .cmd code, #dock summary) { font-weight: 200; }
 .eyebrow { font-family: var(--font-mono); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--color-text-mid); }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 0.83rem; }
 .kv dt { color: var(--color-text-mid); }

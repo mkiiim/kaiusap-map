@@ -2239,11 +2239,11 @@ function contextRow(d) {
   const sub = `${c.model ? esc(c.model) : ""}${asOf}`.replace(/^ · /, "");
   if (c.limit_source === "provider" && c.limit > 0) {
     const pct = Math.min(100, Math.round(c.used / c.limit * 100));
-    return `<dt>Context</dt><dd>${ktok(c.used)} of ${ktok(c.limit)} tokens (${pct}%)
+    return `<dt>Context</dt><dd class="readout">${ktok(c.used)} of ${ktok(c.limit)} tokens (${pct}%)
       <span class="meter" role="meter" aria-valuemin="0" aria-valuemax="${c.limit}" aria-valuenow="${c.used}" aria-label="Context in use"><span style="width:${pct}%"></span></span>
       <span class="ctx-sub">${sub}</span></dd>`;
   }
-  return `<dt>Context</dt><dd title="The provider doesn't report this session's context limit, so there's no meter.">${ktok(c.used)} tokens<span class="ctx-sub">${sub}</span></dd>`;
+  return `<dt>Context</dt><dd class="readout" title="The provider doesn't report this session's context limit, so there's no meter.">${ktok(c.used)} tokens<span class="ctx-sub">${sub}</span></dd>`;
 }
 function sessionPanel(d) {
   const mine = links.filter(l => l.source === d || l.target === d).sort((a, b) => order === "newest" ? a.last - b.last : b.last - a.last);
@@ -2269,13 +2269,13 @@ function sessionPanel(d) {
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>
       <dt>Directory</dt><dd>${esc(d.dir)}</dd>
-      <dt>Status</dt><dd${d.activity?.observed_at ? ` title="Activity as of ${esc(new Date(d.activity.observed_at).toLocaleTimeString())}"` : ""}>${esc(statusText(d))}</dd>
+      <dt>Status</dt><dd class="readout"${d.activity?.observed_at ? ` title="Activity as of ${esc(new Date(d.activity.observed_at).toLocaleTimeString())}"` : ""}>${esc(statusText(d))}</dd>
       ${runningText(d) ? `<dt>Harness</dt><dd title="The app and version running this session now, which can be older than the version installed">${esc(runningText(d))}</dd>` : ""}
       ${d.former?.length ? `<dt>Formerly</dt><dd title="Handles this session held before; their messages are drawn here, under the names they were sent to">${d.former.map(formerText).join(", ")}</dd>` : ""}
       ${contextRow(d)}
       ${d.where ? `<dt>Where</dt><dd>${esc(whereText(d) || d.where)}</dd>` : ""}
       ${panes.length ? `<dt>tmux</dt><dd>${panes.map(p => `${esc(p.tmux_session)} (${p.attached ? "attached" : "detached"}${p.trusted === false ? ", not yet trusted" : ""})`).join("<br>")}</dd>` : ""}
-      <dt>Unread</dt><dd>${d.unread}</dd>
+      <dt>Unread</dt><dd class="readout">${d.unread}</dd>
       ${d.session_key ? `<dt>Session</dt><dd>${esc(d.session_key)}</dd>` : ""}
       ${d.owes ? `<dt>Owes</dt><dd>a reply to ${esc(links.find(l => l.open === d.id) ? other(links.find(l => l.open === d.id), d.id).id : "")}</dd>` : ""}
     </dl>
