@@ -127,12 +127,26 @@ The **Key** button, at the end of the zoom bar, explains every mark, as does the
 
 - Click a circle to open its panel.
 - Press `/` to search by handle, name, session id, repository or folder. Search also finds messages by their subject or the start of their text (three letters or more); picking one opens that conversation.
-- The four cards in **This machine** step you through the sessions that are reachable, have unread messages, owe a reply, or have no handle (more under The side panel).
+- The sessions pane on the left lists every session by repository, with its spawned agents under it (more under The sessions pane).
 - Drag across empty space to select several sessions. Cmd or Ctrl adds to the selection.
+
+### The sessions pane
+
+The pane on the left, headed **This machine**, lists your sessions as a tree: each repository, its sessions, and the agents each session has spawned.
+
+- At the top: how many named sessions you have and in how many repositories, and four cards counting sessions that are reachable, have unread messages, owe a reply, or have no handle. Click a card to show only those sessions; click it again to show them all.
+- Filter by a session's handle, name, folder, harness or repository, or an agent's task. A match keeps its session and repository in view.
+- Sort by when sessions were last active, by name, by harness, or by when they started (once kAIusap reports it). Sorting happens within each repository, and repositories follow their sessions. Rows slide to their new places as the order changes.
+- Open or close a repository or a session's agents with its arrow. A closed row still shows what needs you below it: a "!", an error, unread messages, or a reply owed.
+- Each session's row ends with its way back: **Show in terminal** or **Show in Claude** when its window can come forward, else a button that copies its command.
+- Click a session to select it on the map, or an agent to find it in its session's panel. Selecting a circle highlights its row, and hovering a row lights its circle. The arrow keys move through the tree and open and close rows.
+- The pane shows the sessions the map shows: **Last active** and **Unnamed sessions** apply to both. At its foot: how many sessions those settings hide, how many messages and conversations there are, and when the map last updated.
+
+Collapse the pane with the arrow on its edge, or drag the edge to change its width. On a phone, the pane is part of the bottom sheet (see below).
 
 ### The side panel
 
-The panel on the side shows what you've selected, and the **This machine** card always sits at its bottom. With nothing selected, it shows a session card with empty fields.
+The panel on the right shows what you've selected. With nothing selected, it shows a session card with empty fields.
 
 **A session's panel**, when you select its circle, is about that one session:
 
@@ -144,15 +158,9 @@ The panel on the side shows what you've selected, and the **This machine** card 
 - The agents it has spawned, such as subagents: what each is doing, or how it ended. On the map, those still under way are small moons circling the session. Needs kAIusap 0.6.0 or later, and OpenCode 2 isn't covered.
 - Its **Conversations**, each opening in place to show its threads.
 
-**This machine** shows a summary of all the sessions:
+Collapse the panel when you don't need it, or drag its edge to change its size.
 
-- How many named sessions you have, and in how many repositories.
-- Four cards counting sessions that are reachable, have unread messages, owe a reply, or have no handle. Click a card to step through those sessions one at a time, or open its list to see them all with a line each.
-- How many messages and conversations there are, and when the map last updated.
-
-Collapse the panel when you don't need it, or drag its top edge to change its size.
-
-On a phone, the session and **This machine** take turns: one is open and the other folds. A folded session shows its type and name; tap it to open it. A folded **This machine** keeps its four cards, smaller and without their lists, so you can still step through their sessions. Picking a session opens it, and clearing the selection opens **This machine**.
+On a phone, the side panel and the sessions pane share one sheet at the bottom of the screen. With nothing selected, the sheet shows the sessions. Tapping a session opens its details, and the sessions fold to one line saying how many there are and what needs you, such as "11 sessions · 1 waiting · 2 unread". Tap that line to go back to them; your place in the list is kept. Rows and their buttons are sized for fingers.
 
 ### Arrange it
 
