@@ -152,6 +152,7 @@ The panel on the right shows what you've selected. With nothing selected, it sho
 - Its status, such as idle, turn running, or what it's waiting for, and a **Show in terminal** button when its window can come forward (Show in Claude for a session in the Claude desktop app).
 - How to get back to it: its command, with a copy button.
 - Its handle, name, folder, where it runs (in tmux, outside tmux, or in an app such as Claude), unread count, and whether it owes a reply.
+- Its session, with a button that copies the session id.
 - The harness and version it's running, and how much of its context it has used.
 - Any handles it held before, under **Formerly**.
 - The agents it has spawned, such as subagents: what each is doing, or how it ended, in a list that opens and closes. On the map, those still under way are small moons circling the session. Needs kAIusap 0.6.0 or later, and OpenCode 2 isn't covered.
@@ -187,7 +188,7 @@ Click a line, or a conversation in a session's panel, to see its messages groupe
 
 The panel and the Key open as sheets from the bottom of the screen, one at a time.
 
-The menu (☰) shows or hides sessions with no handle, sets what scrolling does (not on touch screens), switches between light, dark and system mode, sets **Panes** to Opaque, Light or Strong, and turns on **Waves**: ripples (Water) or rings (Rings) spreading across the sea from every session with a turn running. Waves are off unless you choose them, and always off when your system asks for reduced motion. Its last line shows the versions and commits of the map and of kAIusap. If the map is upgraded while a page is open, the page says so and offers to reload. The funnel beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set the funnel is lit and names it; search still finds the hidden sessions.
+The menu (☰) shows or hides sessions with no handle, sets what scrolling does (not on touch screens), switches between light, dark and system mode, sets **Panes** to Opaque, Light or Strong, and turns on **Waves**: ripples (Water) or rings (Rings) spreading across the sea from every session with a turn running. Waves are off unless you choose them, and always off when your system asks for reduced motion. Its last line shows the versions and commits of the map and of kAIusap. If the map is upgraded while a page is open, the page says so and offers to reload. The clock beside the zoom controls filters by when sessions were last active: the last 24 hours, 3 days, week or month. The sessions pane has the same clock beside its collapse button; both open the same choices. A session's last activity is its last reply or its newest message. Sessions that are running, owe a reply or have unread mail always show. With their direct connections also shows every session that has talked to one in the range, and that conversation, however old. While a range is set both clocks are lit, and the one beside the zoom controls names the range; search still finds the hidden sessions.
 
 ## Key
 
