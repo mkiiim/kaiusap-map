@@ -1789,14 +1789,22 @@ document.addEventListener("click", e => {
   } else if (go) { const n = nodes.find(x => x.id === go.dataset.goto); if (n) goTo(n); }
   fromDock = false;
 });
-function summary() {
-  const named = nodes.filter(n => n.named && !n.released);
-  const unnamed = nodes.filter(n => !n.named);
+// The count line and the cards follow the map's filters (Last active, Unnamed sessions): each counts the
+// sessions the map shows, and a card's count is the number of sessions its step-through and funnel visit.
+function statCounts() {
+  return Object.fromEntries(["reach", "unread", "owed", "unnamed"].map(k => [k, statSessions(k).length]));
+}
+function countLine() {
+  const isNamed = n => n.named && !n.released, all = nodes.filter(isNamed).length;
+  const named = vNodes.filter(isNamed);
   // The repositories those named sessions are in: the title counts nothing else.
   const groups = new Set(named.map(n => n.project));
-  const reach = named.filter(n => n.state !== "stored").length;
-  const owed = demo ? links.filter(l => l.open).length : liveMessages.filter(m => m.owed).length;
-  const unread = d3.sum(named, n => n.unread);
+  const some = named.length < all;
+  return `${some ? `${named.length} of ${all}` : named.length} named session${(some ? all : named.length) === 1 ? "" : "s"} in ${groups.size} ${groups.size === 1 ? "repository" : "repositories"}`
+    + (range === "all" ? "" : `, active in ${rangeWords()}${opts.near ? " and those they've talked to" : ""}`);
+}
+function summary() {
+  const { reach, unread, owed, unnamed } = statCounts();
   // Each card's border echoes the mark it counts on the map; a count of zero keeps the plain border.
   // A card with sessions on the map steps through them when its body is clicked; its chevron lists them.
   const stat = (n, label, kind, short) => {
@@ -1809,15 +1817,15 @@ function summary() {
       ? `<button type="button" class="stat-step" data-step="${kind}" title="Show each ${what} in turn" aria-label="Show the next ${what} (${n} ${label})">${body}</button>`
       : `<div class="stat-step">${body}</div>`}<button type="button" class="stat-toggle" data-list="${kind}" aria-expanded="${go && statOpen === kind}" aria-controls="stat-list" aria-label="List the ${what}s" title="List them"${go ? "" : " disabled"}>${CHEVRON}</button></div>`;
   };
-  const title = `${named.length} named session${named.length === 1 ? "" : "s"} in ${groups.size} ${groups.size === 1 ? "repository" : "repositories"}`;
+  const title = countLine();
   const stats = `<div class="stats">
       ${stat(reach, "reachable", "reach")}
       ${stat(unread, "unread", "unread")}
       ${stat(owed, "replies owed", "owed")}
-      ${demo ? "" : stat(unnamed.length, "unnamed", "unnamed")}
+      ${demo ? "" : stat(unnamed, "unnamed", "unnamed")}
     </div>${statOpen && statSessions(statOpen).length ? statList(statOpen) : ""}`;
   const mini = stat(reach, "reachable", "reach", true) + stat(unread, "unread", "unread", true)
-    + stat(owed, "replies owed", "owed", true) + (demo ? "" : stat(unnamed.length, "unnamed", "unnamed", true));
+    + stat(owed, "replies owed", "owed", true) + (demo ? "" : stat(unnamed, "unnamed", "unnamed", true));
   const tally = demo ? "" : `${liveMessages.length} message${liveMessages.length === 1 ? "" : "s"} in ${links.length} conversation${links.length === 1 ? "" : "s"}.${lastUpdate ? ` Updated ${new Date(lastUpdate).toLocaleTimeString()}.` : ""}`;
   return { title, stats, tally, mini };
 }
@@ -2373,7 +2381,7 @@ d3.timer(() => {
 
 // ---------- controls ----------
 try { if (localStorage.getItem("show-unnamed") === "0") { opts.unnamed = false; document.getElementById("opt-unnamed").checked = false; } } catch (e) {}
-document.getElementById("opt-unnamed").addEventListener("change", e => { opts.unnamed = e.target.checked; try { localStorage.setItem("show-unnamed", opts.unnamed ? "1" : "0"); } catch (err) {} render(); });
+document.getElementById("opt-unnamed").addEventListener("change", e => { opts.unnamed = e.target.checked; try { localStorage.setItem("show-unnamed", opts.unnamed ? "1" : "0"); } catch (err) {} render(); select(selected); });
 document.getElementById("opt-spawned").addEventListener("change", e => { opts.spawned = e.target.checked; render(); select(selected); });
 document.querySelectorAll("#range [data-range]").forEach(b => b.addEventListener("click", () => setRange(b.dataset.range)));
 const nearEl = document.getElementById("opt-near");
@@ -2946,14 +2954,12 @@ function renderMachine() {
   if (opt.disabled === has) { opt.disabled = !has; opt.title = has ? "" : "kAIusap doesn't report when sessions started yet"; }
   if (!has && treeSort === "started") { treeSort = "active"; treeSortEl.value = treeSort; showFlip(); }
   document.getElementById("mach-count").textContent = title;
-  const named = nodes.filter(n => n.named && !n.released);
-  const counts = { reach: named.filter(n => n.state !== "stored").length, unread: d3.sum(named, n => n.unread),
-    owed: demo ? links.filter(l => l.open).length : liveMessages.filter(m => m.owed).length, unnamed: nodes.filter(n => !n.named).length };
+  const counts = statCounts();
   const cards = [["reach", "reachable"], ["unread", "unread"], ["owed", "replies owed"], ...(demo ? [] : [["unnamed", "unnamed"]])];
   if (treeCard && !statSessions(treeCard).length) treeCard = null;
   const FUNNEL = `<svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 2.75h10L8.25 7.5v4l-2.5-1.25V7.5z"/></svg>`;
   const html = cards.map(([k, l]) => {
-    const go = statSessions(k).length, what = l === "replies owed" ? "session that owes a reply" : l + " session", on = treeCard === k;
+    const go = counts[k], what = l === "replies owed" ? "session that owes a reply" : l + " session", on = treeCard === k;
     return `<div class="stat${counts[k] ? ` lit is-${k}` : ""}${treeCard && !on ? " muted" : ""}${on ? " filtering" : ""}" role="group" aria-label="${counts[k]} ${l}">`
       + `<span class="kbody" aria-hidden="true"></span><span class="kcap" aria-hidden="true"><span class="kface"></span></span>`
       + `<button type="button" class="stat-step" data-step="${k}" title="Show each ${what} in turn" aria-label="Show the next ${what} (${counts[k]} ${l})"${go ? "" : " disabled"}><span><i class="led" aria-hidden="true"></i>${l}</span><b>${counts[k]}</b></button>`
@@ -3063,21 +3069,22 @@ treeEl.addEventListener("mouseleave", () => { if (!held) highlight(null); });
 // On a phone there's no room for a pane: the sessions pane's contents move into the bottom sheet, where This machine
 // was, and take turns with the session there. Folded, they're one line saying what needs you; a tap opens them.
 const machBody = document.getElementById("mach-body"), machHome = document.getElementById("mach");
-// The sticky header (the scroller's title, then the count, cards and tools) sits from the scroller's very top: the
-// title moves up over the scroller's top padding (--stick-top) and the rest goes right under it (--head-top). Rows
-// brought into view (a selection, the arrow keys) stop below the header, not under it: the scroller keeps scroll
-// padding as tall as the header, which the cards and a phone's sheet can change.
+// In the wide pane the tree scrolls on its own, below the header (#tree-scroll), so rows brought into view (a
+// selection, the arrow keys) can't land under it and nothing here is needed. On a phone the sheet scrolls as a whole
+// and the header is sticky in it, from the sheet's very top: the title moves up over the sheet's top padding
+// (--stick-top) and the rest goes right under it (--head-top). Rows brought into view stop below the header, not
+// under it: the sheet keeps scroll padding as tall as the header, which the cards and the sheet's width can change.
 const treeHead = document.querySelector("#mach-body .tree-head");
 function padTree() {
-  const sc = document.getElementById(narrow() ? "dock" : "mach"), other = document.getElementById(narrow() ? "mach" : "dock");
-  for (const p of ["--stick-top", "--head-top", "scroll-padding-top"]) other.style.removeProperty(p);
+  const sc = document.getElementById("dock");
+  if (!narrow()) { for (const p of ["--stick-top", "--head-top", "scroll-padding-top"]) sc.style.removeProperty(p); return; }
   const pt = parseFloat(getComputedStyle(sc).paddingTop) || 0;
   sc.style.setProperty("--stick-top", -pt + "px");
   const sumH = sc.querySelector(":scope > summary").getBoundingClientRect().height;
   sc.style.setProperty("--head-top", Math.round(sumH - pt) + "px");
   sc.style.scrollPaddingTop = Math.ceil(sumH + treeHead.getBoundingClientRect().height) + 4 + "px";
 }
-{ const ro = new ResizeObserver(padTree); [treeHead, document.querySelector("#mach > summary"), document.querySelector("#dock > summary")].forEach(el => ro.observe(el)); }
+{ const ro = new ResizeObserver(padTree); [treeHead, document.querySelector("#dock > summary")].forEach(el => ro.observe(el)); }
 function placeMachine() {
   const to = narrow() ? document.getElementById("dock-body") : machHome;
   if (machBody.parentElement !== to) {
@@ -3086,8 +3093,8 @@ function placeMachine() {
   padTree(); // the scroller changed
 }
 function foldedLine() {
-  const ns = vNodes, t = addNeeds(ns.map(needs)), w = t.wait + t.agentWait;
-  const bits = [`${ns.length} session${ns.length === 1 ? "" : "s"}`, w && `${w} waiting`, t.error && `${t.error} with an error`, t.unread && `${t.unread} unread`, t.owes && `${t.owes} owe${t.owes === 1 ? "s" : ""} a reply`].filter(Boolean);
+  const ns = vNodes, t = addNeeds(ns.map(needs)), w = t.wait + t.agentWait, c = statCounts(); // the cards' counts
+  const bits = [`${ns.length} session${ns.length === 1 ? "" : "s"}`, w && `${w} waiting`, t.error && `${t.error} with an error`, c.unread && `${c.unread} unread`, c.owed && `${c.owed} owe${c.owed === 1 ? "s" : ""} a reply`].filter(Boolean);
   return `<button type="button" class="mini-line" data-open-machine aria-label="Show all sessions: ${esc(bits.join(", "))}">${CHEVRON}<span>${esc(bits.join(" · "))}</span></button>`;
 }
 miniEl.addEventListener("click", e => { if (e.target.closest("[data-open-machine]")) setMachine(true); });
