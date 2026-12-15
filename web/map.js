@@ -2,6 +2,7 @@
 // ---------- state ----------
 // nodes: {id, provider, project (group key), groupLabel, state, unread, name, reason, waiting, owes, moons, named, dir, r, ...}
 let nodes = [], links = [], byId = new Map();
+var treeReady = false; // the sessions pane (below) is set up
 let demo = false, subjects = [], liveMessages = [], seenIds = null;
 // A message picked in a session panel's open conversation, {k: link key, id}: its line is lit on the map while
 // the session stays selected. Cleared by picking it again, closing its conversation, or selecting something else.
@@ -925,6 +926,7 @@ function updateNodes() {
   nodeSel.select(".label").attr("y", d => d.r + 17 + orbitRoom(d)).text(label);
   drawMoons();
   layDots();
+  if (treeReady) renderTree();
   nodeSel.select(".pin").attr("cx", d => -d.r * 0.7).attr("cy", d => -d.r * 0.7).attr("display", d => d.pinned ? null : "none");
   nodeSel.select(".badge").each(function (d) {
     const b = d3.select(this).attr("transform", `translate(${d.r * 0.75},${-d.r * 0.75})`);
@@ -1657,12 +1659,14 @@ function select(s, from = null) {
   const top = panel.scrollTop;
   selected = s;
   shown = selKey(s);
+  document.body.classList.toggle("nosel", !s); // a phone shows the sessions alone until one is picked
   updateNodes();
   if (!s) overview();
   else if (s.type === "node") sessionPanel(s.d);
   else if (s.type === "pick") pickPanel();
   else linkPanel(s.d);
   renderDock();
+  if (treeReady) renderMachine();
   updateCentre();
   if (s) keyYields();
   if (same) panel.scrollTop = top;
@@ -1802,7 +1806,8 @@ function summary() {
 // will fill in. The hint sits where a session's way back goes.
 const TEMPLATE_FIELDS = ["Handle", "Name", "Directory", "Status", "Where", "Unread", "Session"];
 function overview() {
-  const note = "Select a session or a line to see its messages, or a card below to step through its sessions."
+  const note = (narrow() ? "Select a session or a line to see its messages, or pick one from the list below."
+    : "Select a session or a line to see its messages, or pick one in the sessions pane.")
     + (demo ? " Everything here is made up to show the idea." : "");
   const badge = `<svg class="title-mark" width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true"><circle r="9.25" fill="none" stroke="${css("--color-text-dim")}" stroke-width="1.5" stroke-dasharray="2 3"/></svg>`;
   panel.innerHTML = `
@@ -1826,6 +1831,13 @@ function fitMini(force) {
 }
 new ResizeObserver(() => fitMini()).observe(miniEl);
 function renderDock() {
+  // On a phone the sessions pane's contents are the dock's body (placeMachine), and its folded line is one button.
+  if (treeReady && narrow()) {
+    placeMachine();
+    const html = foldedLine();
+    if (miniEl.dataset.html !== html) { miniEl.innerHTML = html; miniEl.dataset.html = html; miniEl.classList.remove("stack"); }
+    return;
+  }
   const { title, stats, tally, mini } = summary();
   document.getElementById("dock-body").innerHTML = `<p class="dock-title">${esc(title)}</p>${stats}${tally ? `<p class="note">${esc(tally)}</p>` : ""}`;
   if (miniEl.dataset.html !== mini) { miniEl.innerHTML = mini; miniEl.dataset.html = mini; fitMini(true); }
@@ -2773,6 +2785,261 @@ resizer.addEventListener("keydown", e => {
 resizer.addEventListener("dblclick", () => {
   if (mainEl.classList.contains("collapsed")) return; document.documentElement.style.removeProperty(narrow() ? "--panel-h" : "--panel-w"); try { localStorage.removeItem(narrow() ? "panel-h" : "panel-w"); } catch (e) {} });
 
+// ---------- sessions pane ----------
+// This machine, moved out of the side panel to a pane on the left, over every session as a tree: repository >
+// session > spawned agent. A machine level goes above the repositories once kaiusap reports other machines; until
+// then the pane's title names this one. The tree shows what the map shows (Last active and Unnamed sessions apply),
+// narrowed by a card and by the text filter; a match keeps the levels above it. Sorting is within each level.
+// Selecting is shared with the map both ways. What a closed branch hides that needs you shows on its row.
+const leftEl = document.getElementById("left"), treeEl = document.getElementById("tree"), treeQEl = document.getElementById("tree-q"), treeSortEl = document.getElementById("tree-sort");
+const treeStore = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+const treeGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+let treeSort = treeGet("tree-sort") || "active", treeQ = "", treeCard = null, treeSel = null;
+const treeShut = new Set(JSON.parse(treeGet("tree-shut") || "[]")); // repositories closed
+const treeOpen = new Set(JSON.parse(treeGet("tree-open") || "[]"));  // sessions whose agents are shown
+treeSortEl.value = treeSort;
+const shortAgo = m => m === Infinity || m == null || isNaN(m) ? "—" : m < 1 ? "now" : m < 60 ? `${Math.round(m)}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+function treeTalk() {
+  const talk = new Map();
+  for (const l of links) for (const id of [nid(l.source), nid(l.target)]) talk.set(id, Math.min(talk.get(id) ?? Infinity, l.last));
+  return talk;
+}
+const flatAgents = (as, deep = 2) => as.flatMap(a => [{ a, deep }, ...flatAgents(a.kids, deep + 1)]);
+const agentLook = a => a.ended_at ? "done" : moonStop(a) || "run";
+// What needs you on a session or under it: waiting or error (its own, then its agents'), unread, owes.
+function needs(n) {
+  const ag = flatAgents(n.moons || []).map(x => x.a).filter(a => !a.ended_at);
+  return { wait: waitList(n).length ? 1 : 0, agentWait: ag.filter(a => moonStop(a) === "wait").length,
+    error: (n.activity?.state === "error" ? 1 : 0) + ag.filter(a => moonStop(a) === "error").length, unread: n.unread || 0, owes: n.owes ? 1 : 0 };
+}
+function signs(t) {
+  const w = t.wait + t.agentWait;
+  return `<span class="t-signs">${w ? `<span class="t-sign wait" title="${w} waiting on you">!</span>` : ""}${t.error ? `<span class="t-sign error" title="${t.error} with an error">×</span>` : ""}${t.unread ? `<span class="t-sign unread" title="${t.unread} unread">${t.unread}</span>` : ""}${t.owes ? `<span class="t-sign owes" title="Owes a reply"></span>` : ""}</span>`;
+}
+const addNeeds = ts => ts.reduce((s, t) => { for (const k in t) s[k] = (s[k] || 0) + t[k]; return s; }, {});
+function treeMatch(n, q) {
+  return [label(n), n.name, n.id, n.dir, n.groupLabel, providerOf(n.provider).name].some(x => x && String(x).toLowerCase().includes(q));
+}
+const agentMatch = (a, q) => [a.label, a.kind].some(x => x && x.toLowerCase().includes(q));
+function renderTree() {
+  if (!treeEl) return;
+  const talk = treeTalk(), q = treeQ.trim().toLowerCase(), cur = selected?.type === "node" ? selected.d : null;
+  const card = treeCard ? new Set(statSessions(treeCard)) : null;
+  const shown = vNodes.filter(n => !card || card.has(n));
+  const mins = new Map(shown.map(n => [n, sinceActive(n, talk)]));
+  const started = n => n.started_at ? tms(n.started_at) : -Infinity;
+  const cmp = {
+    active: (a, b) => mins.get(a) - mins.get(b) || d3.ascending(label(a), label(b)),
+    name: (a, b) => d3.ascending(label(a).toLowerCase(), label(b).toLowerCase()),
+    started: (a, b) => started(b) - started(a) || d3.ascending(label(a), label(b)),
+    harness: (a, b) => d3.ascending(providerOf(a.provider).name, providerOf(b.provider).name) || d3.ascending(label(a), label(b)),
+  }[treeSort];
+  const groups = d3.groups(shown, n => n.project).map(([p, ns]) => {
+    const keep = ns.map(n => {
+      const own = !q || treeMatch(n, q) || (n.groupLabel || "").toLowerCase().includes(q);
+      const ags = flatAgents(n.moons || []);
+      const agHit = q && !own ? ags.filter(x => agentMatch(x.a, q)) : [];
+      return own || agHit.length ? { n, ags: own ? ags : agHit, open: (treeOpen.has(n.id) || agHit.length > 0) && ags.length } : null;
+    }).filter(Boolean).sort((a, b) => cmp(a.n, b.n));
+    return { p, label: ns[0].groupLabel || p, keep };
+  }).filter(g => g.keep.length);
+  const gkey = g => treeSort === "name" || treeSort === "harness" ? 0 : treeSort === "active" ? d3.min(g.keep, x => mins.get(x.n)) : -d3.max(g.keep, x => started(x.n));
+  groups.sort((a, b) => (a.p === "(released)") - (b.p === "(released)") || (a.p === "(unknown)") - (b.p === "(unknown)") || gkey(a) - gkey(b) || d3.ascending(a.label, b.label));
+  const html = groups.map(g => {
+    const open = !treeShut.has(g.p) || !!q || !!card;
+    const t = addNeeds(g.keep.map(x => needs(x.n)));
+    return `<li class="t-group" role="treeitem" aria-expanded="${open}"><div class="t-row" data-tg="${esc(g.p)}" tabindex="0" title="${esc(g.label)}"><span class="t-tw"></span><span></span><span class="t-name">${esc(g.label)}</span>${open ? "<span></span>" : signs(t)}<span class="t-when">${g.keep.length}</span><span></span></div>
+      <ul role="group"${open ? "" : " hidden"}>${g.keep.map(({ n, ags, open: ao }) => {
+        const t = needs(n), fill = css(providerOf(n.provider).fill), live = ags.filter(x => !x.a.ended_at).length;
+        const sess = `<div class="t-row${n === cur ? " current" : ""}${n.state === "stored" || n.released ? " dim" : ""}" style="--deep:1" data-node="${esc(n.id)}" tabindex="0" title="${esc(`${label(n)} · ${providerOf(n.provider).name} · ${statusText(n)}`)}"${n === cur ? ` aria-current="true"` : ""}>
+          <span class="t-tw${ags.length ? "" : " none"}" data-ta="${esc(n.id)}"></span><span class="t-dot ${n.named ? "" : "unnamed"} ${n.state === "stored" ? "stored" : ""}" style="background:${fill}"></span>
+          <span class="t-name">${esc(label(n))}${live && !ao ? ` <small class="t-when" title="${live} spawned agent${live === 1 ? "" : "s"} under way">· ${live}</small>` : ""}</span>${signs(ao ? { ...t, agentWait: 0, error: n.activity?.state === "error" ? 1 : 0 } : t)}<span class="t-when">${shortAgo(mins.get(n))}</span>${rowAct(n)}</div>`;
+        const kids = ags.map(({ a, deep }) => {
+          const look = agentLook(a);
+          return `<li role="treeitem"><div class="t-row t-agent${moonPick === a.session_key ? " current" : ""}" style="--deep:${deep}" data-moon="${esc(a.session_key)}" data-of="${esc(n.id)}" tabindex="0" title="${esc(moonText(a))}">
+            <span class="t-tw none"></span><span class="t-dot agent ${look}"></span><span class="t-name">${esc(a.label || a.kind || "Spawned agent")}</span><span></span><span class="t-when">${a.ended_at ? shortAgo((Date.now() - tms(a.ended_at)) / 60000) : look === "run" ? "now" : ""}</span><span></span></div></li>`;
+        }).join("");
+        return `<li role="treeitem"${ags.length ? ` aria-expanded="${!!ao}"` : ""}>${sess}${ags.length ? `<ul role="group"${ao ? "" : " hidden"}>${kids}</ul>` : ""}</li>`;
+      }).join("")}</ul></li>`;
+  }).join("");
+  if (treeEl.dataset.html !== html) { slideTree(() => { treeEl.innerHTML = html; }); treeEl.dataset.html = html; }
+  const hidden = nodes.length - vNodes.length, n = d3.sum(groups, g => g.keep.length);
+  const { tally } = summary();
+  document.getElementById("tree-foot").textContent = [!n && "Nothing matches.", hidden && `${hidden} hidden by the map's filters.`, tally].filter(Boolean).join(" ");
+  // A session selected on the map is brought into view in the tree, once per selection.
+  const key = cur?.id ?? null;
+  if (key !== treeSel) { treeSel = key; treeEl.querySelector(".t-row.current")?.scrollIntoView({ block: "nearest" }); }
+}
+// When the tree redraws, each row that moved slides from where it was to where it is now, and a row that wasn't
+// shown fades in; under reduced motion they just move. Focus stays on the row it was on.
+const rowKey = r => r.dataset.tg != null ? "g:" + r.dataset.tg : r.dataset.node ? "s:" + r.dataset.node : "a:" + r.dataset.moon;
+function slideTree(redraw) {
+  const shownRows = () => [...treeEl.querySelectorAll(".t-row")].filter(r => r.getClientRects().length);
+  const was = new Map(shownRows().map(r => [rowKey(r), r.getBoundingClientRect().top]));
+  const focused = treeEl.contains(document.activeElement) ? rowKey(document.activeElement.closest(".t-row") || document.activeElement) : null;
+  redraw();
+  if (focused) shownRows().find(r => rowKey(r) === focused)?.focus({ preventScroll: true });
+  if (stillMotion.matches || !was.size) return;
+  for (const r of shownRows()) {
+    const from = was.get(rowKey(r));
+    if (from == null) r.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: easeOut() });
+    else {
+      const dy = from - r.getBoundingClientRect().top;
+      if (Math.abs(dy) > 1) r.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 360, easing: easeOut() });
+    }
+  }
+}
+function renderMachine() {
+  const { title } = summary();
+  // Sorting by start time needs kaiusap to report when sessions started; until it does, the choice is off.
+  const opt = treeSortEl.querySelector('[value="started"]'), has = nodes.some(n => n.started_at);
+  if (opt.disabled === has) { opt.disabled = !has; opt.title = has ? "" : "kAIusap doesn't report when sessions started yet"; }
+  if (!has && treeSort === "started") { treeSort = "active"; treeSortEl.value = treeSort; }
+  document.getElementById("mach-count").textContent = title;
+  const named = nodes.filter(n => n.named && !n.released);
+  const counts = { reach: named.filter(n => n.state !== "stored").length, unread: d3.sum(named, n => n.unread),
+    owed: demo ? links.filter(l => l.open).length : liveMessages.filter(m => m.owed).length, unnamed: nodes.filter(n => !n.named).length };
+  const cards = [["reach", "reachable"], ["unread", "unread"], ["owed", "replies owed"], ...(demo ? [] : [["unnamed", "unnamed"]])];
+  if (treeCard && !statSessions(treeCard).length) treeCard = null;
+  const html = cards.map(([k, l]) => `<button type="button" class="stat${counts[k] ? ` lit is-${k}` : ""}" data-tcard="${k}" aria-pressed="${treeCard === k}" title="${treeCard === k ? "Show all sessions" : `Show only these`}"${statSessions(k).length ? "" : " disabled"}><b>${counts[k]}</b><span>${l}</span></button>`).join("");
+  const el = document.getElementById("mach-stats");
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  renderTree();
+}
+document.getElementById("mach-stats").addEventListener("click", e => {
+  const b = e.target.closest("[data-tcard]");
+  if (!b || b.disabled) return;
+  treeCard = treeCard === b.dataset.tcard ? null : b.dataset.tcard;
+  renderMachine();
+});
+treeQEl.addEventListener("input", () => { treeQ = treeQEl.value; renderTree(); });
+treeQEl.addEventListener("keydown", e => { if (e.key === "Escape") { treeQEl.value = ""; treeQ = ""; renderTree(); } });
+treeSortEl.addEventListener("change", () => { treeSort = treeSortEl.value; treeStore("tree-sort", treeSort); renderTree(); });
+function treeToggle(set, k, store, open) {
+  open ? set.add(k) : set.delete(k);
+  treeStore(store, JSON.stringify([...set]));
+  renderTree();
+}
+function treeAct(row, e) {
+  const tg = row.dataset.tg, node = row.dataset.node, moon = row.dataset.moon;
+  if (tg != null) return treeToggle(treeShut, tg, "tree-shut", !treeShut.has(tg));
+  if (node) {
+    const n = byId.get(node);
+    if (e.target.closest("[data-ta]") || (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+      if (n?.moons?.length) treeToggle(treeOpen, node, "tree-open", e.key ? e.key === "ArrowRight" : !treeOpen.has(node));
+      return;
+    }
+    if (n) goTo(n);
+  }
+  if (moon) { const n = byId.get(row.dataset.of); if (n) pickMoon(n, moon); }
+}
+treeEl.addEventListener("click", e => { const row = e.target.closest(".t-row"); if (row && !e.target.closest(".row-act")) treeAct(row, e); });
+treeEl.addEventListener("keydown", e => {
+  const row = e.target.closest(".t-row");
+  if (!row || e.target.closest(".row-act")) return;
+  const rows = [...treeEl.querySelectorAll(".t-row")].filter(r => r.getClientRects().length), i = rows.indexOf(row);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); rows[i + (e.key === "ArrowDown" ? 1 : -1)]?.focus(); }
+  else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); treeAct(row, {}); }
+  else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && (row.dataset.node || row.dataset.tg != null)) {
+    e.preventDefault();
+    if (row.dataset.tg != null) treeToggle(treeShut, row.dataset.tg, "tree-shut", e.key === "ArrowLeft");
+    else treeAct(row, e);
+    treeEl.querySelector(row.dataset.tg != null ? `[data-tg="${CSS.escape(row.dataset.tg)}"]` : `[data-node="${CSS.escape(row.dataset.node)}"]`)?.focus();
+  }
+});
+// Hovering a session's row lights it on the map, as hovering its circle does.
+treeEl.addEventListener("mouseover", e => { const r = e.target.closest("[data-node]"); if (r && !held) highlight(byId.get(r.dataset.node) || null); });
+treeEl.addEventListener("mouseleave", () => { if (!held) highlight(null); });
+// On a phone there's no room for a pane: the sessions pane's contents move into the bottom sheet, where This machine
+// was, and take turns with the session there. Folded, they're one line saying what needs you; a tap opens them.
+const machBody = document.getElementById("mach-body"), machHome = document.getElementById("mach");
+function placeMachine() {
+  const to = narrow() ? document.getElementById("dock-body") : machHome;
+  if (machBody.parentElement === to) return;
+  if (narrow()) to.replaceChildren(machBody); else { document.getElementById("dock-body").replaceChildren(); to.appendChild(machBody); }
+}
+function foldedLine() {
+  const ns = vNodes, t = addNeeds(ns.map(needs)), w = t.wait + t.agentWait;
+  const bits = [`${ns.length} session${ns.length === 1 ? "" : "s"}`, w && `${w} waiting`, t.error && `${t.error} with an error`, t.unread && `${t.unread} unread`, t.owes && `${t.owes} owe${t.owes === 1 ? "s" : ""} a reply`].filter(Boolean);
+  return `<button type="button" class="mini-line" data-open-machine aria-label="Show all sessions: ${esc(bits.join(", "))}">${CHEVRON}<span>${esc(bits.join(" · "))}</span></button>`;
+}
+miniEl.addEventListener("click", e => { if (e.target.closest("[data-open-machine]")) setMachine(true); });
+matchMedia("(max-width: 760px)").addEventListener("change", () => { placeMachine(); renderDock(); renderMachine(); });
+const leftToggle = document.getElementById("left-toggle");
+// The pane slides in and out of the left edge, as the side panel does on the right. The map's left edge moves with
+// it, so the map is shifted back by the same amount each frame: the sessions stay where they are on screen.
+let leftAnim = null;
+function holdMap(step) {
+  const x0 = stageEl.getBoundingClientRect().left;
+  step();
+  const dx = stageEl.getBoundingClientRect().left - x0;
+  if (dx) svg.call(zoom.translateBy, -dx / d3.zoomTransform(svg.node()).k, 0);
+}
+function slideLeft(shut) {
+  const w = leftEl.getBoundingClientRect().width || parseFloat(getComputedStyle(leftEl).width) || 300;
+  leftAnim?.cancel(); leftAnim = null;
+  if (reduced || stillMotion.matches) { holdMap(() => setLeft(shut)); return; }
+  if (!shut) holdMap(() => { setLeft(false); leftEl.style.marginLeft = -w + "px"; });
+  sizing = true;
+  const from = shut ? 0 : -w, to = shut ? -w : 0, t0 = performance.now();
+  // Frame by frame rather than a CSS animation, so the map can be held still in the same frame.
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / 220), e = 1 - Math.pow(1 - k, 3);
+    holdMap(() => { leftEl.style.marginLeft = from + (to - from) * e + "px"; });
+    if (k < 1) { leftAnim = { cancel: () => cancelAnimationFrame(f) }; f = requestAnimationFrame(tick); return; }
+    leftAnim = null;
+    holdMap(() => { leftEl.style.marginLeft = ""; if (shut) setLeft(true); });
+    resize(); sizing = false;
+  };
+  let f = requestAnimationFrame(tick);
+}
+function setLeft(shut, save = true) {
+  mainEl.classList.toggle("left-shut", shut);
+  leftToggle.classList.toggle("shut", shut);
+  leftToggle.setAttribute("aria-expanded", String(!shut));
+  const lbl = shut ? "Show the sessions pane" : "Hide the sessions pane";
+  leftToggle.setAttribute("aria-label", lbl); leftToggle.title = lbl;
+  if (save) treeStore("left-shut", shut ? "1" : "0");
+}
+leftToggle.addEventListener("click", () => slideLeft(!mainEl.classList.contains("left-shut")));
+leftToggle.addEventListener("pointerdown", e => e.stopPropagation());
+leftToggle.addEventListener("dblclick", e => e.stopPropagation());
+// Its width: dragged on its edge, or with the arrow keys there; a double-click goes back to the default. The map
+// is held still while it changes, as when the pane slides.
+const leftResizer = document.getElementById("left-resizer");
+function setLeftW(px, save = true) {
+  const m = mainEl.getBoundingClientRect(), v = Math.round(Math.max(220, Math.min(Math.min(520, m.width - 560), px)));
+  holdMap(() => document.documentElement.style.setProperty("--left-w", v + "px"));
+  if (save) treeStore("left-w", v);
+}
+{ const w = treeGet("left-w"); if (w) document.documentElement.style.setProperty("--left-w", w + "px"); }
+leftResizer.addEventListener("pointerdown", e => {
+  if (mainEl.classList.contains("left-shut") || e.target.closest("#left-toggle")) return;
+  e.preventDefault(); leftResizer.setPointerCapture(e.pointerId); leftResizer.classList.add("active"); sizing = true;
+  let last = null, frame = 0;
+  const at = ev => ev.clientX - mainEl.getBoundingClientRect().left;
+  const move = ev => { last = at(ev); frame ||= requestAnimationFrame(() => { frame = 0; setLeftW(last, false); }); };
+  const up = ev => {
+    cancelAnimationFrame(frame); frame = 0;
+    if (last !== null) setLeftW(at(ev));
+    leftResizer.classList.remove("active"); resize(); sizing = false;
+    ["pointermove", "pointerup", "pointercancel"].forEach((t, i) => leftResizer.removeEventListener(t, i ? up : move));
+  };
+  leftResizer.addEventListener("pointermove", move); leftResizer.addEventListener("pointerup", up); leftResizer.addEventListener("pointercancel", up);
+});
+leftResizer.addEventListener("keydown", e => {
+  if (e.target !== leftResizer || mainEl.classList.contains("left-shut") || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  e.preventDefault();
+  sizing = true; setLeftW(leftEl.getBoundingClientRect().width + (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 60 : 20)); resize(); sizing = false;
+});
+leftResizer.addEventListener("dblclick", e => {
+  if (mainEl.classList.contains("left-shut") || e.target.closest("#left-toggle")) return;
+  sizing = true; holdMap(() => document.documentElement.style.removeProperty("--left-w")); treeStore("left-w"); resize(); sizing = false;
+});
+setLeft(treeGet("left-shut") === "1", false);
+treeReady = true;
+placeMachine();
+
 // ---------- size ----------
 const stage = document.getElementById("stage");
 // Re-layout only when the map's size really changes; the observer also fires once on load,
@@ -3045,8 +3312,9 @@ let layoutLoaded = false;
 // The summary's title names the machine the server runs on, which matters when the map is opened
 // from another device.
 function showHost(host) {
-  const el = document.querySelector("#dock summary");
-  el.innerHTML = `This machine${host ? `: <span class="host">${esc(host)}</span>` : ""}`;
+  const html = `This machine${host ? `: <span class="host">${esc(host)}</span>` : ""}`;
+  document.querySelector("#dock summary").innerHTML = html;
+  document.getElementById("mach-title").innerHTML = html;
 }
 // The menu's last line: the map's version and commit, and kaiusap's ("+" when the files differ from the commit).
 function verText(name, version, commit, changed) {

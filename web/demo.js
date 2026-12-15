@@ -21,6 +21,10 @@ window.kaiusapDemo = () => {
     { id: "trade-codex", provider: "codex", project: "trade", state: "stored", unread: 1, reason: "the thread isn't loaded in the Codex daemon", name: "order router" },
     { id: "ops-codex", provider: "codex", project: "ops", state: "reachable", unread: 0, name: "deploy scripts" },
   ];
+  // When each session started, in hours before the page opened (kaiusap doesn't report it for sessions yet).
+  const began = { "atlas-cld": 30, "atlas-cld-impl": 26, "atlas-cdx": 5, "relay-cld": 72, "shop-cld-fe": 3, "shop-cdx-be": 50,
+    "shop-cld-qa": 120, "dns-cld": 240, "trade-claude": 8, "trade-codex": 9, "ops-codex": 400 };
+  for (const n of nodes) n.started_at = new Date(Date.now() - began[n.id] * 3600000).toISOString();
   const links = [
     { source: "atlas-cld", target: "relay-cld", count: 6, last: 4, open: null },
     { source: "relay-cld", target: "atlas-cld-impl", count: 9, last: 1460, open: null },
