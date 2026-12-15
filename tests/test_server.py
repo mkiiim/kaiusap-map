@@ -472,3 +472,44 @@ class Merge(unittest.TestCase):
             {"session_key": "claude:s1/b", "provider": "claude", "spawned_by": "claude:s1", "kind": None, "label": None,
              "started_at": None, "ended_at": None, "end_status": None, "activity": None}])
         self.assertEqual(km.spawned_agents({"sessions": self.sessions()}), [])
+
+
+class LayoutStore(unittest.TestCase):
+    """Places are pixels from the map's centre; a layout kept as fractions (schema 1) waits for a page to convert it."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.path = Path(self.dir.name) / "layouts.json"
+
+    def store(self):
+        return km.Layouts(threading.Condition(), self.path, lambda: [])
+
+    def test_schema_1_waits_as_legacy(self):
+        t = time.time()
+        self.path.write_text(json.dumps({"schema": 1, "layouts": {"desktop": {"a": {"x": 0.25, "y": 0.75, "pinned": True, "t": t}}}}))
+        lay = self.store()
+        self.assertEqual(lay.get("desktop"), ({}, True))
+        self.assertEqual(lay.get_legacy("desktop"), {"a": {"x": 0.25, "y": 0.75, "pinned": True}})
+        self.assertIsNone(lay.get_legacy("phone"))
+
+    def test_first_save_replaces_legacy_and_keeps_the_rest(self):
+        t = time.time()
+        old = {"a": {"x": 0.25, "y": 0.75, "pinned": False, "t": t}}
+        self.path.write_text(json.dumps({"schema": 1, "layouts": {"desktop": old, "phone": old}}))
+        lay = self.store()
+        self.assertTrue(lay.save("desktop", "tab1", {"a": {"x": -320.5, "y": 410.0, "pinned": True}}))
+        self.assertIsNone(lay.get_legacy("desktop"))
+        lay.flush()
+        doc = json.loads(self.path.read_text())
+        self.assertEqual(doc["schema"], 2)
+        self.assertEqual(doc["layouts"]["desktop"]["a"]["x"], -320.5)
+        self.assertEqual(doc["legacy"]["phone"]["a"]["x"], 0.25)
+        again = self.store()
+        self.assertEqual(again.get("desktop")[0], {"a": {"x": -320.5, "y": 410.0, "pinned": True}})
+        self.assertEqual(again.get_legacy("phone"), {"a": {"x": 0.25, "y": 0.75, "pinned": False}})
+
+    def test_entries_are_pixels(self):
+        self.assertEqual(km.layout_entry({"x": 1234.56, "y": -78.91, "pinned": False}), {"x": 1234.6, "y": -78.9, "pinned": False})
+        self.assertIsNone(km.layout_entry({"x": 2e6, "y": 0, "pinned": False}))
+        self.assertIsNone(km.layout_entry({"x": float("nan"), "y": 0, "pinned": False}))

@@ -1498,9 +1498,11 @@ function applyNodes(incoming, newLinks = []) {
 // open map of the same kind starts from the same layout; a pin, a pinned move or an unpin in one follows in
 // the others. Each page sends only the sessions that changed, and nothing when nothing did. The zoom stays
 // in this browser. This browser's localStorage keeps a copy too, used when the server doesn't keep layouts
-// (an older one) and for the example data, which stays in the browser. Stored as fractions of the map's
-// size, so a resized window still roughly fits. Demo and live layouts are kept apart. Entries unseen for
-// 30 days are dropped.
+// (an older one) and for the example data, which stays in the browser. Stored as pixels from the map's
+// centre at a zoom of 1, so a layout keeps its shape and spacing in any window; fit and zoom see to the
+// window's size. (Before 0.5.5 places were fractions of the window's map, so each window stretched the
+// layout to its own shape and the physics spread it further each time; those are converted once, by the
+// first page to load them.) Demo and live layouts are kept apart. Entries unseen for 30 days are dropped.
 const LAYOUT_DAYS = 30;
 const PHONE = matchMedia("(pointer: coarse) and (max-width: 760px)");
 const screenKind = () => PHONE.matches ? "phone" : "desktop";
@@ -1511,19 +1513,29 @@ let serverLayout = false;  // the server keeps this page's layout
 let switching = false;     // the screen changed kind: take the other layout's places as well as its pins
 let sent = {};             // each session as the server has it, from this page or from the server
 const layoutKey = () => demo ? "layout-demo" : "layout";
+// Fractions of this page's map, as places were kept before 0.5.5, as pixels from its centre.
+function fromFractions(entries) {
+  const out = {};
+  for (const [id, v] of Object.entries(entries || {})) out[id] = { ...v, x: +((v.x - 0.5) * W).toFixed(1), y: +((v.y - 0.5) * H).toFixed(1) };
+  return out;
+}
 function loadLayout() {
-  try { return JSON.parse(localStorage.getItem(layoutKey())) || { nodes: {} }; } catch (e) { return { nodes: {} }; }
+  let l;
+  try { l = JSON.parse(localStorage.getItem(layoutKey())); } catch (e) {}
+  if (!l) return { nodes: {}, units: "px" };
+  if (l.units !== "px") l = { ...l, nodes: fromFractions(l.nodes), units: "px" };
+  return l;
 }
 let layout = { nodes: {} };
 function saveLayout(leaving) {
   if (!nodes.length) return;
   const now = Date.now(), keep = {};
   for (const [id, v] of Object.entries(layout.nodes || {})) if (now - (v.t || 0) < LAYOUT_DAYS * 864e5) keep[id] = v;
-  for (const n of nodes) if (n.x != null) keep[n.id] = { x: +(n.x / W).toFixed(4), y: +(n.y / H).toFixed(4), pinned: !!n.pinned, t: now };
+  for (const n of nodes) if (n.x != null) keep[n.id] = { x: +(n.x - W / 2).toFixed(1), y: +(n.y - H / 2).toFixed(1), pinned: !!n.pinned, t: now };
   const t = d3.zoomTransform(svg.node());
   // The view's x is kept from the left edge of the strip between the panes (viewRect), as it was from the map's own
   // left edge before the map ran under the panes, so a view saved either way opens where it was.
-  layout = { nodes: keep, zoom: { x: Math.round(t.x - viewX0), y: Math.round(t.y), k: +t.k.toFixed(3) } };
+  layout = { nodes: keep, units: "px", zoom: { x: Math.round(t.x - viewX0), y: Math.round(t.y), k: +t.k.toFixed(3) } };
   try { localStorage.setItem(layoutKey(), JSON.stringify(layout)); } catch (e) {}
   postLayout(keep, leaving === true);
 }
@@ -1538,10 +1550,10 @@ function postLayout(entries, leaving = false) {
   const out = {};
   let pins = false;
   for (const [id, v] of Object.entries(entries)) {
-    // The server refuses a whole save with a place it won't keep (more than 10 map-sizes away), so leave those out.
-    if (!(Math.abs(v.x) <= 10 && Math.abs(v.y) <= 10) || id.length > 200) continue;
+    // The server refuses a whole save with a place it won't keep (a million pixels away), so leave those out.
+    if (!(Math.abs(v.x) <= 1e6 && Math.abs(v.y) <= 1e6) || id.length > 200) continue;
     const s = sent[id], pinned = !!v.pinned;
-    const moved = !s || Math.abs(v.x - s.x) * W > 2 || Math.abs(v.y - s.y) * H > 2;
+    const moved = !s || Math.abs(v.x - s.x) > 2 || Math.abs(v.y - s.y) > 2;
     if (s && s.pinned === pinned && !moved) continue;
     out[id] = { x: v.x, y: v.y, pinned };
     if (s ? s.pinned !== pinned || pinned : pinned) pins = true;
@@ -1551,7 +1563,7 @@ function postLayout(entries, leaving = false) {
   freePosted = Date.now();
   const was = {};
   for (const id of ids) { was[id] = sent[id]; sent[id] = out[id]; }
-  const body = JSON.stringify({ key: kind, tab: tabId, nodes: out });
+  const body = JSON.stringify({ key: kind, tab: tabId, units: "px", nodes: out });
   // keepalive lets a save made as the tab closes finish; it's limited to 64 KB. A save that didn't arrive
   // is sent again with the next one; one the server refused (4xx) isn't, since it would be refused again.
   const undo = () => { for (const id of ids) if (sent[id] === out[id]) { if (was[id]) sent[id] = was[id]; else delete sent[id]; } };
@@ -1570,10 +1582,12 @@ function onLayout(m) {
     return adoptPins(m.nodes, false);
   }
   if (!layoutLoaded) {
-    // The page's first: no sessions yet. A new server layout starts from this browser's own.
+    // The page's first: no sessions yet. A new server layout starts from the one the server kept before 0.5.5,
+    // converted by this page's map, else from this browser's own.
     layoutLoaded = true;
     const local = loadLayout();
-    layout = m.empty ? local : { nodes: stamp(m.nodes), zoom: local.zoom };
+    if (m.empty && m.legacy) local.nodes = stamp(fromFractions(m.legacy));
+    layout = m.empty ? local : { nodes: stamp(m.nodes), units: "px", zoom: local.zoom };
     restoreZoom();
     sent = m.empty ? {} : { ...m.nodes };
     if (m.empty) postLayout(layout.nodes || {}, true);
@@ -1582,7 +1596,11 @@ function onLayout(m) {
   // A reconnect, or the screen changed kind.
   sent = { ...m.nodes };
   Object.assign(layout.nodes, stamp(m.nodes));
-  if (m.empty) { switching = false; return saveLayout(true); }
+  if (m.empty) {
+    // The other kind's layout from before 0.5.5, converted, then saved as this page's.
+    if (m.legacy) { const conv = fromFractions(m.legacy); Object.assign(layout.nodes, stamp(conv)); adoptPins(conv, switching); }
+    switching = false; return saveLayout(true);
+  }
   adoptPins(m.nodes, switching);
   switching = false;
 }
@@ -1592,7 +1610,7 @@ function adoptPins(entries, places) {
   for (const n of nodes) {
     const v = entries[n.id];
     if (!v) continue;
-    const x = v.x * W, y = v.y * H;
+    const x = W / 2 + v.x, y = H / 2 + v.y;
     if (v.pinned) {
       if (!n.pinned || Math.abs(x - n.fx) > 1 || Math.abs(y - n.fy) > 1) { n.x = n.fx = x; n.y = n.fy = y; n.pinned = true; moved = true; }
       continue;
@@ -1625,7 +1643,7 @@ function restoreZoom() {
 function restorePosition(n) {
   const v = layout.nodes?.[n.id];
   if (!v) return false;
-  n.x = v.x * W; n.y = v.y * H;
+  n.x = W / 2 + v.x; n.y = H / 2 + v.y;
   if (v.pinned) { n.fx = n.x; n.fy = n.y; n.pinned = true; }
   return true;
 }
@@ -3565,7 +3583,7 @@ setInterval(() => { if (demo || (!links.length && range === "all" && !nodes.some
 let es = null;
 function connect() {
   if (es || demo) return;
-  es = new EventSource(`api/events?layout=${kind}&tab=${tabId}`);
+  es = new EventSource(`api/events?layout=${kind}&tab=${tabId}&units=px`);
   es.addEventListener("layout", e => { try { onLayout(JSON.parse(e.data)); } catch (err) { console.error(err); } });
   es.onmessage = e => { try { onState(JSON.parse(e.data)); } catch (err) { console.error(err); } };
   es.onerror = () => { if (!demo) setConn("", "disconnected, retrying…", "retrying"); };

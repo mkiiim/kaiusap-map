@@ -395,16 +395,32 @@ LAYOUT_MAX = 2000        # sessions per layout
 LAYOUT_ID_MAX = 200      # characters in a session's id
 LAYOUT_DAYS = 30         # entries unseen this long are dropped
 LAYOUT_BODY = 512 * 1024 # bytes one save may send
+LAYOUT_REACH = 1e6       # pixels from the centre a session's place may be
 PIN_WRITE, FREE_WRITE = 2, 30  # seconds before a change is on disk: pins soon, settling places later
 
 
 def layout_entry(v):
-    """A clean {x, y, pinned} from a page's save, else None. x and y are fractions of the map's size."""
+    """A clean {x, y, pinned} from a page's save, else None. x and y are pixels from the map's centre, at a zoom
+    of 1, so a layout keeps its shape and spacing in any window."""
     if not isinstance(v, dict):
         return None
     x, y, pinned = v.get("x"), v.get("y"), v.get("pinned")
     for c in (x, y):
-        # A session dragged off the edge can sit a little outside 0..1; NaN fails the range check.
+        # NaN fails the range check.
+        if isinstance(c, bool) or not isinstance(c, (int, float)) or not -LAYOUT_REACH <= c <= LAYOUT_REACH:
+            return None
+    if not isinstance(pinned, bool):
+        return None
+    return {"x": round(float(x), 1), "y": round(float(y), 1), "pinned": pinned}
+
+
+def legacy_entry(v):
+    """A clean {x, y, pinned} from a layout saved before 0.5.5, when x and y were fractions of the window's
+    map. Only a page can turn these into pixels, by its own map's size, so they're kept as they are until one does."""
+    if not isinstance(v, dict):
+        return None
+    x, y, pinned = v.get("x"), v.get("y"), v.get("pinned")
+    for c in (x, y):
         if isinstance(c, bool) or not isinstance(c, (int, float)) or not -10 <= c <= 10:
             return None
     if not isinstance(pinned, bool):
@@ -428,6 +444,7 @@ class Layouts:
         self.cond = cond          # the hub's: a pin change wakes the event streams
         self.path = path
         self.live_ids = live_ids  # ids of the sessions on the map now, which count as seen
+        self.legacy = {}          # layouts saved as fractions (schema 1), by name, until a page converts them
         self.layouts = self._load()
         self.seq = 0
         self.pushes = deque(maxlen=200)  # (seq, key, tab, entries) of recent pin changes
@@ -444,14 +461,25 @@ class Layouts:
         except (OSError, json.JSONDecodeError) as e:
             print(f"kaiusap-map: ignoring {self.path}: {e}", file=sys.stderr, flush=True)
             return {}
-        layouts = data.get("layouts") if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return {}
+        # Schema 1 kept places as fractions of the window's map (before 0.5.5), so a layout stretched to each
+        # window's shape. Those layouts wait in legacy until a page converts one.
+        if data.get("schema") == 1:
+            self.legacy = self._read(data.get("layouts"), legacy_entry)
+            return {}
+        self.legacy = self._read(data.get("legacy"), legacy_entry)
+        return self._read(data.get("layouts"), layout_entry)
+
+    @staticmethod
+    def _read(layouts, entry):
         out = {}
         for key, lay in (layouts.items() if isinstance(layouts, dict) else []):
             if not (isinstance(key, str) and LAYOUT_KEY.fullmatch(key) and isinstance(lay, dict)):
                 continue
             out[key] = {}
             for sid, v in lay.items():
-                e = layout_entry(v)
+                e = entry(v)
                 t = v.get("t") if isinstance(v, dict) else None
                 if e and isinstance(sid, str) and len(sid) <= LAYOUT_ID_MAX and isinstance(t, (int, float)):
                     out[key][sid] = {**e, "t": t}
@@ -462,6 +490,11 @@ class Layouts:
         lay = self.layouts.get(key)
         return {sid: {k: v[k] for k in ("x", "y", "pinned")} for sid, v in (lay or {}).items()}, lay is None
 
+    def get_legacy(self, key):
+        """The layout as it was saved before 0.5.5, in fractions, for a page to convert; None when there's none. Hold cond."""
+        lay = self.legacy.get(key)
+        return {sid: {k: v[k] for k in ("x", "y", "pinned")} for sid, v in lay.items()} if lay else None
+
     def save(self, key, tab, entries):
         """Merge one page's changed sessions. False when it would start a layout past LAYOUT_KEYS."""
         with self.cond:
@@ -469,6 +502,8 @@ class Layouts:
                 return False
             now = time.time()
             lay = self.layouts.setdefault(key, {})
+            # The first save to a layout converted from fractions replaces the old one.
+            self.legacy.pop(key, None)
             pins = {}
             for sid, e in entries.items():
                 if pin_change(lay.get(sid), e):
@@ -529,7 +564,10 @@ class Layouts:
     def _write(self):
         with self.wlock:
             with self.cond:
-                data = json.dumps({"schema": 1, "layouts": self.layouts}, separators=(",", ":"))
+                doc = {"schema": 2, "layouts": self.layouts}
+                if self.legacy:
+                    doc["legacy"] = self.legacy
+                data = json.dumps(doc, separators=(",", ":"))
             tmp = self.path.with_name(self.path.name + ".tmp")
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -839,8 +877,9 @@ def make_handler(hub, port, names=()):
             self.body(json.dumps({"ok": ok, "short": short, "message": msg}).encode(), "application/json")
 
         def save_layout(self):
-            # {"key": "desktop", "tab": "<page id>", "nodes": {id: {x, y, pinned}}}: only the sessions
-            # that changed. Anything outside that shape is refused whole.
+            # {"key": "desktop", "tab": "<page id>", "units": "px", "nodes": {id: {x, y, pinned}}}: only the
+            # sessions that changed. Anything outside that shape is refused whole, as is a save from a page older
+            # than 0.5.5, which names no units and sends fractions.
             if not hub.layouts:
                 return self.send_error(HTTPStatus.NOT_FOUND)
             try:
@@ -855,7 +894,8 @@ def make_handler(hub, port, names=()):
                 return self.send_error(HTTPStatus.BAD_REQUEST)
             key, tab, entries = (req.get(k) for k in ("key", "tab", "nodes")) if isinstance(req, dict) else (None,) * 3
             if not (isinstance(key, str) and LAYOUT_KEY.fullmatch(key) and isinstance(tab, str)
-                    and TAB_ID.fullmatch(tab) and isinstance(entries, dict) and len(entries) <= LAYOUT_MAX):
+                    and TAB_ID.fullmatch(tab) and isinstance(entries, dict) and len(entries) <= LAYOUT_MAX
+                    and req.get("units") == "px"):
                 return self.send_error(HTTPStatus.BAD_REQUEST)
             clean = {}
             for sid, v in entries.items():
@@ -911,11 +951,13 @@ def make_handler(hub, port, names=()):
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            # A page that names its layout (?layout=desktop&tab=<its id>) gets that layout first, as a
-            # "layout" event, then other pages' pin changes to it as they happen. An older page names none.
+            # A page that names its layout (?layout=desktop&tab=<its id>&units=px) gets that layout first, as a
+            # "layout" event, then other pages' pin changes to it as they happen. A page older than 0.5.5 names
+            # no units, as it reads places as fractions, so it gets none and keeps to its browser's own copy.
             q = parse_qs(self.path.partition("?")[2])
-            key, tab = (q.get("layout") or [""])[0], (q.get("tab") or [""])[0]
-            lay = hub.layouts if hub.layouts and LAYOUT_KEY.fullmatch(key) and TAB_ID.fullmatch(tab) else None
+            key, tab, units = ((q.get(k) or [""])[0] for k in ("layout", "tab", "units"))
+            lay = (hub.layouts if hub.layouts and LAYOUT_KEY.fullmatch(key) and TAB_ID.fullmatch(tab) and units == "px"
+                   else None)
             hub.connect()
             try:
                 # Version 0 is "not polled yet": wait for the first poll rather than looping on it.
@@ -923,8 +965,9 @@ def make_handler(hub, port, names=()):
                 if lay:
                     with hub.cond:
                         entries, empty = lay.get(key)
+                        legacy = lay.get_legacy(key) if empty else None
                         lseen = lay.seq
-                    self.layout_event(key, entries, empty=empty)
+                    self.layout_event(key, entries, empty=empty, legacy=legacy)
                 if hub.demo:
                     self.wfile.write(f"data: {hub.payload}\n\n".encode())
                     self.wfile.flush()
@@ -958,9 +1001,13 @@ def make_handler(hub, port, names=()):
             finally:
                 hub.disconnect()
 
-        def layout_event(self, key, entries, empty=False, push=False, flush=True):
-            # push: only the sessions whose pins changed elsewhere; else the whole layout.
-            msg = json.dumps({"key": key, "nodes": entries, "empty": empty, "push": push})
+        def layout_event(self, key, entries, empty=False, push=False, flush=True, legacy=None):
+            # push: only the sessions whose pins changed elsewhere; else the whole layout. legacy: with an empty
+            # layout, the one saved before 0.5.5 in fractions, for the page to convert and save.
+            m = {"key": key, "nodes": entries, "empty": empty, "push": push}
+            if legacy:
+                m["legacy"] = legacy
+            msg = json.dumps(m)
             self.wfile.write(f"event: layout\ndata: {msg}\n\n".encode())
             if flush:
                 self.wfile.flush()
