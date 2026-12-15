@@ -93,6 +93,21 @@ let W = 800, H = 600;
 // (from outside a session) held. Touch drags pan. Scrolling pans or zooms (see "scrolling" below); a pinch zooms.
 // A plain click on blank space only clears the selection.
 const stageEl = document.getElementById("stage");
+// On a wide screen the map runs under both panes, which float over it. The part of the map that is seen is the
+// strip between them, in the stage's own coordinates; on a phone it's the whole stage.
+// Fit, centre, zoom about the middle and the layout's own middle all use this strip.
+function viewRect() {
+  const s = stageEl.getBoundingClientRect(), full = { x0: 0, y0: 0, x1: s.width, y1: s.height };
+  if (matchMedia("(max-width: 760px)").matches) return full;
+  const l = document.getElementById("left-resizer").getBoundingClientRect(), r = document.getElementById("resizer").getBoundingClientRect();
+  const x0 = Math.max(0, l.right - s.left), x1 = Math.min(s.width, r.left - s.left);
+  return x1 - x0 > 40 ? { x0, y0: 0, x1, y1: s.height } : full;
+}
+// The strip's left edge as last measured (recentre), which the saved view is kept from: when a screen changes kind
+// the media query flips before the map is measured again, and the view being saved belongs to the old one.
+let viewX0 = 0;
+// The middle of that strip, in the stage's coordinates.
+function viewMid() { const v = viewRect(); return { x: (v.x0 + v.x1) / 2, y: (v.y0 + v.y1) / 2 }; }
 // The farthest out you can zoom: 40%, or less when that's what fitting the map in needs (a phone).
 let kMin = 0.4;
 const zoom = d3.zoom().scaleExtent([kMin, 2.5])
@@ -1479,7 +1494,9 @@ function saveLayout(leaving) {
   for (const [id, v] of Object.entries(layout.nodes || {})) if (now - (v.t || 0) < LAYOUT_DAYS * 864e5) keep[id] = v;
   for (const n of nodes) if (n.x != null) keep[n.id] = { x: +(n.x / W).toFixed(4), y: +(n.y / H).toFixed(4), pinned: !!n.pinned, t: now };
   const t = d3.zoomTransform(svg.node());
-  layout = { nodes: keep, zoom: { x: Math.round(t.x), y: Math.round(t.y), k: +t.k.toFixed(3) } };
+  // The view's x is kept from the left edge of the strip between the panes (viewRect), as it was from the map's own
+  // left edge before the map ran under the panes, so a view saved either way opens where it was.
+  layout = { nodes: keep, zoom: { x: Math.round(t.x - viewX0), y: Math.round(t.y), k: +t.k.toFixed(3) } };
   try { localStorage.setItem(layoutKey(), JSON.stringify(layout)); } catch (e) {}
   postLayout(keep, leaving === true);
 }
@@ -1572,7 +1589,10 @@ PHONE.addEventListener("change", () => {
 });
 function restoreZoom() {
   const z = layout.zoom;
-  if (z) svg.call(zoom.transform, d3.zoomIdentity.translate(z.x, z.y).scale(z.k));
+  // Saved from the strip's left edge (saveLayout); with none, the layout's box (0..W) starts there too, not under the
+  // left pane.
+  const x0 = viewRect().x0;
+  svg.call(zoom.transform, z ? d3.zoomIdentity.translate(x0 + z.x, z.y).scale(z.k) : d3.zoomIdentity.translate(x0, 0));
 }
 // Put a node back where it was last seen; true when it had a saved place.
 function restorePosition(n) {
@@ -2365,6 +2385,14 @@ const themeButtons = document.querySelectorAll("#theme [data-theme-choice]");
 const showTheme = () => themeButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeChoice === window.kaiusapTheme.get())));
 themeButtons.forEach(b => b.addEventListener("click", () => { window.kaiusapTheme.set(b.dataset.themeChoice); showTheme(); }));
 showTheme();
+// Panes: how see-through the two panes are over the map, Opaque, Light or Strong (index.html sets it before paint).
+const paneButtons = document.querySelectorAll("#panes [data-panes]");
+const showPanes = () => paneButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.panes === document.documentElement.dataset.panes)));
+paneButtons.forEach(b => b.addEventListener("click", () => {
+  document.documentElement.dataset.panes = b.dataset.panes; showPanes();
+  try { localStorage.setItem("panes", b.dataset.panes); } catch (e) {}
+}));
+showPanes();
 // Every segmented control: the arrow keys move to the next or previous choice and pick it, as in a radio group.
 document.addEventListener("keydown", e => {
   const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], b = e.target.closest?.(".seg button");
@@ -2548,7 +2576,8 @@ function focusBox(x0, y0, x1, y1) {
   const pad = 60, k0 = d3.zoomTransform(svg.node()).k;
   const fit = Math.min((W - pad * 2) / Math.max(1, x1 - x0), (H - pad * 2) / Math.max(1, y1 - y0));
   const k = Math.max(kMin, Math.min(k0, fit));
-  zoomTo(d3.zoomIdentity.translate(W / 2 - k * (x0 + x1) / 2, H / 2 - k * (y0 + y1) / 2).scale(k));
+  const m = viewMid();
+  zoomTo(d3.zoomIdentity.translate(m.x - k * (x0 + x1) / 2, m.y - k * (y0 + y1) / 2).scale(k));
 }
 // A search pick selects: a session is selected and centred; a repository's sessions are all selected and
 // fitted in view. With Cmd or Ctrl the pick is added to the current selection.
@@ -2602,8 +2631,8 @@ function showZoom(k) { const el = document.getElementById("z-pct"); if (el) el.t
 // Scale about the centre of the canvas, so what is in the middle stays there.
 function zoomAbout(k) {
   const t0 = d3.zoomTransform(svg.node()), k1 = Math.max(kMin, Math.min(2.5, k));
-  const cx = (W / 2 - t0.x) / t0.k, cy = (H / 2 - t0.y) / t0.k;
-  zoomTo(d3.zoomIdentity.translate(W / 2 - k1 * cx, H / 2 - k1 * cy).scale(k1));
+  const m = viewMid(), cx = (m.x - t0.x) / t0.k, cy = (m.y - t0.y) / t0.k;
+  zoomTo(d3.zoomIdentity.translate(m.x - k1 * cx, m.y - k1 * cy).scale(k1));
 }
 // Fit everything drawn (sessions, labels, repository groups and their names) in the canvas.
 function fitAll() {
@@ -2614,12 +2643,13 @@ function fitAll() {
   const x0 = d3.min(bs, b => b.x), y0 = d3.min(bs, b => b.y);
   const x1 = d3.max(bs, b => b.x + b.width), y1 = d3.max(bs, b => b.y + b.height);
   // The canvas's real size: W and H have a floor for the layout, which a phone's map can be smaller than.
-  const r = svg.node().getBoundingClientRect(), w = r.width, h = r.height;
+  // Only the strip between the panes counts (viewRect).
+  const v = viewRect(), w = v.x1 - v.x0, h = v.y1 - v.y0;
   const pad = 24, k = Math.min(2.5, (w - pad * 2) / Math.max(1, x1 - x0), (h - pad * 2) / Math.max(1, y1 - y0));
   // Below 40% only when nothing larger fits it all; zooming out by hand then stops there too.
   kMin = Math.min(0.4, k);
   zoom.scaleExtent([kMin, 2.5]);
-  zoomTo(d3.zoomIdentity.translate(w / 2 - k * (x0 + x1) / 2, h / 2 - k * (y0 + y1) / 2).scale(k));
+  zoomTo(d3.zoomIdentity.translate(v.x0 + w / 2 - k * (x0 + x1) / 2, v.y0 + h / 2 - k * (y0 + y1) / 2).scale(k));
 }
 // The middle of what's selected: a session, the box around a pick of several, or a line's midpoint.
 function selectionCentre() {
@@ -2633,8 +2663,8 @@ function selectionCentre() {
 function centreSelected() {
   const c = selectionCentre();
   if (!c) return;
-  const r = svg.node().getBoundingClientRect(), k = d3.zoomTransform(svg.node()).k;
-  zoomTo(d3.zoomIdentity.translate(r.width / 2 - k * c.x, r.height / 2 - k * c.y).scale(k));
+  const m = viewMid(), k = d3.zoomTransform(svg.node()).k;
+  zoomTo(d3.zoomIdentity.translate(m.x - k * c.x, m.y - k * c.y).scale(k));
 }
 // Looked up on each call, like the zoom level: select() can run before this part of the script has.
 function updateCentre() {
@@ -2818,7 +2848,7 @@ resizer.addEventListener("dblclick", () => {
 const leftEl = document.getElementById("left"), treeEl = document.getElementById("tree"), treeSortEl = document.getElementById("tree-sort");
 const treeStore = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
 const treeGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-let treeSort = treeGet("tree-sort") || "active", treeCard = null, treeSel = null, treeGroups = [];
+let treeSort = treeGet("tree-sort") || "active", treeRev = treeGet("tree-rev") === "1", treeCard = null, treeSel = null, treeGroups = [];
 const treeShut = new Set(JSON.parse(treeGet("tree-shut") || "[]")); // repositories closed
 const treeOpen = new Set(JSON.parse(treeGet("tree-open") || "[]"));  // sessions whose agents are shown
 treeSortEl.value = treeSort;
@@ -2853,16 +2883,16 @@ function renderTree() {
     name: (a, b) => d3.ascending(label(a).toLowerCase(), label(b).toLowerCase()),
     started: (a, b) => started(b) - started(a) || d3.ascending(label(a), label(b)),
     harness: (a, b) => d3.ascending(providerOf(a.provider).name, providerOf(b.provider).name) || d3.ascending(label(a), label(b)),
-  }[treeSort];
+  }[treeSort], dir = treeRev ? -1 : 1;
   const groups = d3.groups(shown, n => n.project).map(([p, ns]) => {
     const keep = ns.map(n => {
       const ags = flatAgents(n.moons || []);
       return { n, ags, open: treeOpen.has(n.id) && ags.length };
-    }).sort((a, b) => cmp(a.n, b.n));
+    }).sort((a, b) => dir * cmp(a.n, b.n));
     return { p, label: ns[0].groupLabel || p, keep };
   }).filter(g => g.keep.length);
   const gkey = g => treeSort === "name" || treeSort === "harness" ? 0 : treeSort === "active" ? d3.min(g.keep, x => mins.get(x.n)) : -d3.max(g.keep, x => started(x.n));
-  groups.sort((a, b) => (a.p === "(released)") - (b.p === "(released)") || (a.p === "(unknown)") - (b.p === "(unknown)") || gkey(a) - gkey(b) || d3.ascending(a.label, b.label));
+  groups.sort((a, b) => (a.p === "(released)") - (b.p === "(released)") || (a.p === "(unknown)") - (b.p === "(unknown)") || dir * (gkey(a) - gkey(b) || d3.ascending(a.label, b.label)));
   const html = groups.map(g => {
     const open = !treeShut.has(g.p) || !!card;
     const t = addNeeds(g.keep.map(x => needs(x.n)));
@@ -2914,7 +2944,7 @@ function renderMachine() {
   // Sorting by start time needs kaiusap to report when sessions started; until it does, the choice is off.
   const opt = treeSortEl.querySelector('[value="started"]'), has = nodes.some(n => n.started_at);
   if (opt.disabled === has) { opt.disabled = !has; opt.title = has ? "" : "kAIusap doesn't report when sessions started yet"; }
-  if (!has && treeSort === "started") { treeSort = "active"; treeSortEl.value = treeSort; }
+  if (!has && treeSort === "started") { treeSort = "active"; treeSortEl.value = treeSort; showFlip(); }
   document.getElementById("mach-count").textContent = title;
   const named = nodes.filter(n => n.named && !n.released);
   const counts = { reach: named.filter(n => n.state !== "stored").length, unread: d3.sum(named, n => n.unread),
@@ -2926,7 +2956,7 @@ function renderMachine() {
     const go = statSessions(k).length, what = l === "replies owed" ? "session that owes a reply" : l + " session", on = treeCard === k;
     return `<div class="stat${counts[k] ? ` lit is-${k}` : ""}${treeCard && !on ? " muted" : ""}${on ? " filtering" : ""}" role="group" aria-label="${counts[k]} ${l}">`
       + `<span class="kbody" aria-hidden="true"></span><span class="kcap" aria-hidden="true"><span class="kface"></span></span>`
-      + `<button type="button" class="stat-step" data-step="${k}" title="Show each ${what} in turn" aria-label="Show the next ${what} (${counts[k]} ${l})"${go ? "" : " disabled"}><b>${counts[k]}<i class="led" aria-hidden="true"></i></b><span>${l}</span></button>`
+      + `<button type="button" class="stat-step" data-step="${k}" title="Show each ${what} in turn" aria-label="Show the next ${what} (${counts[k]} ${l})"${go ? "" : " disabled"}><span><i class="led" aria-hidden="true"></i>${l}</span><b>${counts[k]}</b></button>`
       + `<button type="button" class="stat-funnel" data-tcard="${k}" aria-pressed="${on}" title="${on ? "Show all sessions in the list" : `List only the ${what}s`}" aria-label="${on ? "Show all sessions in the list" : `List only the ${what}s`}"${go ? "" : " disabled"}>${FUNNEL}</button></div>`;
   }).join("");
   const el = document.getElementById("mach-stats");
@@ -2946,18 +2976,44 @@ const allShut = () => treeGroups.length > 0 && treeGroups.every(p => treeShut.ha
 function showAllToggle() {
   // While a card's funnel lists only its sessions, every repository with one is shown open; the button waits.
   allBtn.disabled = !!treeCard;
-  const shut = allShut(), lbl = treeCard ? "Collapse all: unavailable while a card filters the list" : shut ? "Expand all repositories" : "Collapse all";
+  const shut = allShut(), lbl = treeCard ? "Collapse all: unavailable while a card filters the list"
+    : shut ? "Expand all repositories (Option-click: everything)" : "Collapse all (Option-click: expand everything)";
   if (allBtn.dataset.shut === String(shut) && allBtn.title === lbl) return;
   allBtn.dataset.shut = String(shut);
   allBtn.setAttribute("aria-label", lbl); allBtn.title = lbl;
   allBtn.classList.toggle("shut", shut);
 }
-allBtn.addEventListener("click", () => {
-  if (allShut()) treeShut.clear(); else { treeGroups.forEach(p => treeShut.add(p)); treeOpen.clear(); }
+// With Option (Alt), it opens the whole tree instead: every repository and every session's agents.
+allBtn.addEventListener("click", e => {
+  if (e.altKey) { treeShut.clear(); withAgents().forEach(id => treeOpen.add(id)); }
+  else if (allShut()) treeShut.clear(); else { treeGroups.forEach(p => treeShut.add(p)); treeOpen.clear(); }
+  treeSave();
+});
+// The sessions with spawned agents, all of them or one repository's: the rows that open to show agents.
+const withAgents = p => nodes.filter(n => n.moons?.length && (p === undefined || n.project === p)).map(n => n.id);
+function treeSave() {
   treeStore("tree-shut", JSON.stringify([...treeShut])); treeStore("tree-open", JSON.stringify([...treeOpen]));
   renderTree();
-});
-treeSortEl.addEventListener("change", () => { treeSort = treeSortEl.value; treeStore("tree-sort", treeSort); renderTree(); });
+}
+// A repository and everything under it (Option-click on its row, Option with the left or right arrow): the
+// repository and each of its sessions' agents, opened or closed together.
+function treeDeep(p, open) {
+  if (open) treeShut.delete(p); else treeShut.add(p);
+  for (const id of withAgents(p)) open ? treeOpen.add(id) : treeOpen.delete(id);
+  treeSave();
+}
+treeSortEl.addEventListener("change", () => { treeSort = treeSortEl.value; treeStore("tree-sort", treeSort); showFlip(); renderTree(); });
+// The order can be reversed, at both levels: sessions within a repository and the repositories themselves. The
+// released and unknown groups stay last. The button's title says which way the list runs now.
+const FLIP = { active: ["Most recent first", "Oldest first"], name: ["A to Z", "Z to A"], started: ["Newest first", "Oldest first"], harness: ["A to Z", "Z to A"] };
+function showFlip() {
+  const flipBtn = document.getElementById("tree-flip"); // looked up here: renderMachine can run before this part has
+  flipBtn.setAttribute("aria-pressed", String(treeRev));
+  flipBtn.title = FLIP[treeSort][treeRev ? 1 : 0];
+  flipBtn.setAttribute("aria-label", `Reverse the order (now ${flipBtn.title.toLowerCase()})`);
+}
+document.getElementById("tree-flip").addEventListener("click", () => { treeRev = !treeRev; treeStore("tree-rev", treeRev ? "1" : undefined); showFlip(); renderTree(); });
+showFlip();
 function treeToggle(set, k, store, open) {
   open ? set.add(k) : set.delete(k);
   treeStore(store, JSON.stringify([...set]));
@@ -2965,7 +3021,7 @@ function treeToggle(set, k, store, open) {
 }
 function treeAct(row, e) {
   const tg = row.dataset.tg, node = row.dataset.node, moon = row.dataset.moon;
-  if (tg != null) return treeToggle(treeShut, tg, "tree-shut", !treeShut.has(tg));
+  if (tg != null) return e.altKey ? treeDeep(tg, treeShut.has(tg)) : treeToggle(treeShut, tg, "tree-shut", !treeShut.has(tg));
   if (node) {
     const n = byId.get(node);
     if (e.target.closest("[data-ta]") || (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
@@ -2985,21 +3041,49 @@ treeEl.addEventListener("keydown", e => {
   else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); treeAct(row, {}); }
   else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && (row.dataset.node || row.dataset.tg != null)) {
     e.preventDefault();
-    if (row.dataset.tg != null) treeToggle(treeShut, row.dataset.tg, "tree-shut", e.key === "ArrowLeft");
+    if (row.dataset.tg != null) (e.altKey ? treeDeep : (p, open) => treeToggle(treeShut, p, "tree-shut", !open))(row.dataset.tg, e.key === "ArrowRight");
     else treeAct(row, e);
-    treeEl.querySelector(row.dataset.tg != null ? `[data-tg="${CSS.escape(row.dataset.tg)}"]` : `[data-node="${CSS.escape(row.dataset.node)}"]`)?.focus();
+    refocusRow(row);
+  }
+  // * opens every row at the focused one's level (the WAI-ARIA tree pattern): every repository, or every session
+  // with agents in this one's repository. It never closes any.
+  else if (e.key === "*") {
+    e.preventDefault();
+    if (row.dataset.tg != null) treeShut.clear();
+    else if (row.dataset.node) { const p = byId.get(row.dataset.node)?.project; withAgents(p).forEach(id => treeOpen.add(id)); }
+    else return;
+    treeSave(); refocusRow(row);
   }
 });
+// The tree was redrawn: focus the row that had it, as redrawn.
+const refocusRow = row => treeEl.querySelector(row.dataset.tg != null ? `[data-tg="${CSS.escape(row.dataset.tg)}"]` : `[data-node="${CSS.escape(row.dataset.node)}"]`)?.focus();
 // Hovering a session's row lights it on the map, as hovering its circle does.
 treeEl.addEventListener("mouseover", e => { const r = e.target.closest("[data-node]"); if (r && !held) highlight(byId.get(r.dataset.node) || null); });
 treeEl.addEventListener("mouseleave", () => { if (!held) highlight(null); });
 // On a phone there's no room for a pane: the sessions pane's contents move into the bottom sheet, where This machine
 // was, and take turns with the session there. Folded, they're one line saying what needs you; a tap opens them.
 const machBody = document.getElementById("mach-body"), machHome = document.getElementById("mach");
+// The sticky header (the scroller's title, then the count, cards and tools) sits from the scroller's very top: the
+// title moves up over the scroller's top padding (--stick-top) and the rest goes right under it (--head-top). Rows
+// brought into view (a selection, the arrow keys) stop below the header, not under it: the scroller keeps scroll
+// padding as tall as the header, which the cards and a phone's sheet can change.
+const treeHead = document.querySelector("#mach-body .tree-head");
+function padTree() {
+  const sc = document.getElementById(narrow() ? "dock" : "mach"), other = document.getElementById(narrow() ? "mach" : "dock");
+  for (const p of ["--stick-top", "--head-top", "scroll-padding-top"]) other.style.removeProperty(p);
+  const pt = parseFloat(getComputedStyle(sc).paddingTop) || 0;
+  sc.style.setProperty("--stick-top", -pt + "px");
+  const sumH = sc.querySelector(":scope > summary").getBoundingClientRect().height;
+  sc.style.setProperty("--head-top", Math.round(sumH - pt) + "px");
+  sc.style.scrollPaddingTop = Math.ceil(sumH + treeHead.getBoundingClientRect().height) + 4 + "px";
+}
+{ const ro = new ResizeObserver(padTree); [treeHead, document.querySelector("#mach > summary"), document.querySelector("#dock > summary")].forEach(el => ro.observe(el)); }
 function placeMachine() {
   const to = narrow() ? document.getElementById("dock-body") : machHome;
-  if (machBody.parentElement === to) return;
-  if (narrow()) to.replaceChildren(machBody); else { document.getElementById("dock-body").replaceChildren(); to.appendChild(machBody); }
+  if (machBody.parentElement !== to) {
+    if (narrow()) to.replaceChildren(machBody); else { document.getElementById("dock-body").replaceChildren(); to.appendChild(machBody); }
+  }
+  padTree(); // the scroller changed
 }
 function foldedLine() {
   const ns = vNodes, t = addNeeds(ns.map(needs)), w = t.wait + t.agentWait;
@@ -3085,25 +3169,35 @@ placeMachine();
 const stage = document.getElementById("stage");
 // Re-layout only when the map's size really changes; the observer also fires once on load,
 // and a restart then would undo the restored layout.
-// When the map's width changes (a pane opening, closing or resized, or the window), the map slides sideways by half
-// the change, so what was in the middle of it stays in the middle; its zoom stays as it is. Not on a phone, whose
-// panel opens from the bottom.
-let stageW = null;
+// When the strip between the panes changes (a pane opening, closing or resized, or the window), the map slides
+// sideways by as much as the strip's middle moved, half the change, so what was in the middle stays in the middle;
+// its zoom stays as it is. The map runs under the panes, so it's the strip that's measured, not the map. Not on a
+// phone, whose panel opens from the bottom.
+let viewX = null;
 function recentre() {
-  const w = stageEl.getBoundingClientRect().width, was = stageW;
-  stageW = w;
-  if (was == null || narrow() || Math.abs(w - was) < 0.5) return;
-  svg.call(zoom.translateBy, (w - was) / 2 / d3.zoomTransform(svg.node()).k, 0);
+  const v = viewRect(), c = (v.x0 + v.x1) / 2, was = viewX, sw = stageEl.getBoundingClientRect().width;
+  viewX = c; viewX0 = v.x0;
+  // The map's own controls, hint and empty note keep to the strip.
+  const vl = v.x0 + "px", vr = Math.max(0, sw - v.x1) + "px";
+  // The hint needs the strip's width beside the control bars; a narrower strip goes without it.
+  mainEl.classList.toggle("strip-narrow", v.x1 - v.x0 < 720);
+  if (mainEl.style.getPropertyValue("--view-l") !== vl || mainEl.style.getPropertyValue("--view-r") !== vr) {
+    mainEl.style.setProperty("--view-l", vl); mainEl.style.setProperty("--view-r", vr);
+    // The funnel's room in the control row changed with the strip, which the stage's own observer doesn't see.
+    if (filterPlaced) placeFilter();
+  }
+  if (was == null || narrow() || Math.abs(c - was) < 0.5) return;
+  svg.call(zoom.translateBy, (c - was) / d3.zoomTransform(svg.node()).k, 0);
 }
 function resize() {
   recentre();
-  const r = stage.getBoundingClientRect();
-  const w = Math.max(300, r.width), h = Math.max(260, r.height);
+  const v = viewRect();
+  const w = Math.max(300, v.x1 - v.x0), h = Math.max(260, v.y1 - v.y0);
   if (Math.abs(w - W) < 2 && Math.abs(h - H) < 2) return;
   W = w; H = h;
   if (nodes.length && !sizing) sim.alpha(0.3).restart();
 }
-new ResizeObserver(resize).observe(stage);
+{ const ro = new ResizeObserver(resize); [stage, asideEl, leftEl].forEach(el => ro.observe(el)); }
 resize();
 renderLegend();
 // On a wide screen the dock stays as the viewer left it. On a phone it's one of two sections (see the styles): it
