@@ -1968,7 +1968,7 @@ panel.addEventListener("click", e => {
   const c = e.target.closest("[data-copy]");
   if (c) {
     // Each copy button names what it copies (data-label); the command's says "Copy command".
-    // One with words beside its glyph (a background surface in Open in) says Copied in their place.
+    // One with words beside its glyph (a background surface's button) says Copied in their place.
     const label = c.dataset.label || "Copy command", title = c.title, was = c.innerHTML, words = c.querySelector("span");
     navigator.clipboard?.writeText(c.dataset.copy).then(() => {
       c.innerHTML = words ? `${COPIED_ICON}<span>Copied</span>` : COPIED_ICON; c.title = "Copied"; c.setAttribute("aria-label", "Copied");
@@ -2304,20 +2304,21 @@ addEventListener("blur", () => closeCtx());
 addEventListener("resize", () => closeCtx());
 addEventListener("wheel", () => closeCtx(), { passive: true });
 const COPIED_ICON = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 7.25 5.5 10l5.75-6"/></svg>`;
-// How to get back to a session, always shown under its terminal button. kaiusap's `command` is the
-// whole answer: tmux attach, a resume with its cd, or claude attach for a
-// background session. The map shows it as given, with kaiusap's note, and writes only notes of its own
-// when there's no command.
+// How to get back to a session. kaiusap's `command` is the whole answer: tmux attach, a resume with its cd, or
+// claude attach for a background session. The map shows it as given; kaiusap's note, and the map's own when there's
+// no command, go on the panel's button for the way back, or under the heading when there's no button.
 function getBack(d, quiet = false) {
   if (d.released) return { note: "Released: this handle no longer points to a session, and the session it was on isn't on the map." };
   const held = d.holdsMail ? "It has no handle but still holds open messages: resume it to read or answer them, or mark a message moot from a shell with kaiusap moot <id>." : "";
   // Open somewhere already: the way back is a surface, never the row's command (kaiusap gives none then either).
   if (surfacesOf(d)) return { note: [d.note, held].filter(Boolean).join(" ") };
-  // Beside the panel's Open in Claude button, kaiusap's note ("Open in the Claude desktop app") only repeats it.
+  // Beside the panel's Open in Claude button, kaiusap's note ("Open in the Claude desktop app") only repeats it, so
+  // quiet leaves it out of the command's copy button's tooltip.
   if (d.command) return { cmd: d.command, note: [quiet ? "" : d.note, held,
     d.where === "background" ? "Running in the background: this opens it in this terminal; it keeps running when you leave (← or Ctrl+Z)." : ""].filter(Boolean).join(" ") };
   if (held) return { note: [d.note, held].filter(Boolean).join(" ") };
-  // Outside tmux (or in a desktop app) the way back is the button, and its own note says which.
+  // Outside tmux (or in a desktop app) the way back is the button, and its own note says which (the panel drops
+  // that one, since the button already says it).
   const fwd = bringForward(d);
   return { note: d.note || (d.demo ? "Example data has no real sessions."
     : fwd && (fwd.kind === "app" || d.where === "not_in_tmux") ? fwd.note
@@ -2372,10 +2373,15 @@ function sessionPanel(d) {
   // An attached tmux session has a window already: the terminal button replaces the attach command.
   // Outside tmux the server looks for the session's title in Ghostty; a Codex thread kaiusap can't place
   // ("unknown") may still be open in a terminal when it's reachable.
-  // With surfaces open, the "Open in" list stands in for the one button.
+  // With surfaces open, a button for each stands in for the one button.
   // Nothing has it open and the app can reopen it: an Open in button beside the command takes the one button's place.
   const open = surfacesOf(d), app = !open && inApp(d), fwd = open || app ? null : bringForward(d);
   const back = getBack(d, !!app);
+  // No line under the buttons: what the note adds to them goes in a button's tooltip instead (the command's copy
+  // button, else the app's, the one button's or each surface's), so the heading keeps its height. The one button's
+  // own note only repeats it, and is dropped. With no button at all the note stays, as the only word on the way back.
+  const extra = back.note && back.note !== fwd?.note ? back.note : "";
+  const tipOn = back.cmd ? "cmd" : app ? "app" : fwd ? "fwd" : open ? "open" : "", more = t => extra ? `${t} ${extra}` : t;
   // A redraw replaces the chevrons; one that had focus gets it back.
   const had = panel.contains(document.activeElement) ? document.activeElement : null;
   const refocus = had?.matches("[data-moons]") ? "[data-moons]" : had?.dataset.moonKids ? `[data-moon-kids="${CSS.escape(had.dataset.moonKids)}"]` : null;
@@ -2383,11 +2389,11 @@ function sessionPanel(d) {
     <div class="panel-head session-head"><div class="eyebrow">${providerOf(d.provider).name} session</div>
       <h2 class="with-mark">${titleBadge(d)}<span>${esc(label(d))}</span></h2>
     <div class="pill-row">${pill(d)}${fwd ? `<button type="button" class="icon" data-focus="${esc(d.id)}" ${fwd.off
-        ? `aria-disabled="true" aria-label="${fwd.text}: unavailable. ${esc(fwd.off)}" title="${esc(fwd.off)}"`
-        : `aria-label="${fwd.text}" title="${fwd.tip("this session")}"`}>
+        ? `aria-disabled="true" aria-label="${fwd.text}: unavailable. ${esc(fwd.off)}" title="${esc(tipOn === "fwd" ? more(fwd.off) : fwd.off)}"`
+        : `aria-label="${fwd.text}" title="${fwd.tip("this session")}${tipOn === "fwd" && extra ? esc(`. ${extra}`) : ""}"`}>
         ${fwd.icon16}</button>` : ""}
       <span class="focus-msg ${focusMsg.get(d.id)?.ok === false ? "bad" : ""}" role="status" title="${esc(focusMsg.get(d.id)?.message || "")}">${esc(focusMsg.get(d.id)?.short || "")}</span></div>
-    <div class="getback">${open ? openInList(d, open) + attachLines(open) : ""}${app ? inAppButton(app) : ""}${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
+    <div class="getback">${open ? openInList(d, open, tipOn === "open" ? extra : "") + attachLines(open) : ""}${app ? inAppButton(app, tipOn === "app" ? extra : "") : ""}${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="${esc(extra ? `Copy. ${extra}` : "Copy")}">${COPY_ICON}</button></div>` : ""}${!tipOn && back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
     <dl class="kv">
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>
@@ -2466,25 +2472,29 @@ function sessionPanel(d) {
     select(selected);
   }));
 }
-// Every surface running the session, oldest first, each a button to it. One in the background copies its command,
-// or, with none, is shown but isn't a button. One in a detached tmux session is shown but isn't a button: its attach
-// line follows the list. The result of a focus shows beside the status pill, as the one button's does.
-function openInList(d, open) {
-  return `<div class="open-in"><div class="eyebrow">Open in</div><div class="surfaces">${open.map(s => {
-    const look = surfaceLook(s), at = s.process_started_at ? `, since ${esc(new Date(s.process_started_at).toLocaleString())}` : "";
-    // A detached tmux session's way back is its attach line under the list, so here it's named, not a second copy button.
-    if (detachedPane(s)) return `<span class="surface" title="${esc(look.note)}">${look.icon14}<span>${look.text}</span></span>`;
-    if (!look.go && s.command) return `<button type="button" data-copy="${esc(s.command)}" data-label="Copy the background session's command" aria-label="Copy the background session's command" title="Copy: ${esc(s.command)}">${COPY_ICON}<span>${look.text}</span></button>`;
-    if (!look.go) return `<span class="surface" title="${esc(look.note)}">${look.text}</span>`;
+// Every surface running the session, oldest first, each a button to it, with no label above them: the buttons say
+// where. One in the background copies its command, or, with none, is shown but isn't a button. One in a detached tmux
+// session is shown but isn't a button: its attach line follows the row. The result of a focus shows beside the status
+// pill, as the one button's does. `extra`, the session's note when no command line carries it, ends each tooltip.
+function openInList(d, open, extra = "") {
+  const tip = t => esc(extra ? `${t} ${extra}` : t);
+  return `<div class="open-in"><div class="surfaces">${open.map(s => {
+    const look = surfaceLook(s), at = s.process_started_at ? `, since ${new Date(s.process_started_at).toLocaleString()}` : "";
+    // A detached tmux session's way back is its attach line under the row, so here it's named, not a second copy button.
+    if (detachedPane(s)) return `<span class="surface" title="${tip(look.note)}">${look.icon14}<span>${look.text}</span></span>`;
+    if (!look.go && s.command) return `<button type="button" data-copy="${esc(s.command)}" data-label="Copy the background session's command" aria-label="Copy the background session's command" title="${tip(`Copy: ${s.command}`)}">${COPY_ICON}<span>${look.text}</span></button>`;
+    if (!look.go) return `<span class="surface" title="${tip(look.note)}">${look.text}</span>`;
     const off = surfaceOff(s);
+    // look.text is escaped already, so the title is built from parts: escape the rest, not it twice.
     return `<button type="button" data-sfocus data-surface="${surfaceRef(s)}" ${off
-      ? `aria-disabled="true" data-off="${esc(off)}" title="${esc(off)}"` : `title="Bring this session forward in ${look.text}${at}"`}>${look.icon14}<span>${look.text}</span></button>`;
+      ? `aria-disabled="true" data-off="${esc(off)}" title="${tip(off)}"` : `title="Bring this session forward in ${look.text}${esc(at)}${extra ? esc(`. ${extra}`) : ""}"`}>${look.icon14}<span>${look.text}</span></button>`;
   }).join("")}</div></div>`;
 }
-// The app a session nothing has open can be reopened in, as a button in the Open in list's style; the command follows.
-function inAppButton(a) {
+// The app a session nothing has open can be reopened in, as a button in the surface buttons' style; the command
+// follows. `extra`, the session's note when there's no command line to carry it, ends its tooltip.
+function inAppButton(a, extra = "") {
   return `<div class="open-in"><div class="surfaces"><button type="button" data-afocus ${a.off
-    ? `aria-disabled="true" title="${esc(a.off)}"` : `title="${a.tip("this session")}"`}>${HOST_ICON_14}<span>${a.text}</span></button></div></div>`;
+    ? `aria-disabled="true" title="${esc(extra ? `${a.off} ${extra}` : a.off)}"` : `title="${a.tip("this session")}${extra ? esc(`. ${extra}`) : ""}"`}>${HOST_ICON_14}<span>${a.text}</span></button></div></div>`;
 }
 // A tmux surface's own attach command, as the copyable line the map shows for kaiusap's command: kaiusap's, not built.
 // None for a tmux session a terminal is attached to (attached true): its button brings that terminal forward, so the
