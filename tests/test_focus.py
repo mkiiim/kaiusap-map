@@ -37,7 +37,7 @@ class Machine:
         elif args[0] == "osascript":
             out = self.osa.get(args[2], lambda a: "none")(args[3:])
         elif args[0] == "tmux":
-            out = "\n".join(self.clients.get(args[3].lstrip("="), []))
+            out = "\n".join(self.clients.get(args[args.index("-t") + 1].lstrip("="), []))
         elif args[0] == "ps":
             out = self.ps
         elif args[0] != "open":
@@ -115,7 +115,7 @@ class Surface(unittest.TestCase):
         ok, short, msg, _ = self.go(n, (500, START), m)
         self.assertEqual((ok, short), (True, "Shown in Terminal"))
         self.assertIn("work", msg)
-        self.assertIn(["tmux", "list-clients", "-t", "=work", "-F", "#{client_tty}"], m.calls)
+        self.assertIn(["tmux", "-L", "default", "list-clients", "-t", "=work", "-F", "#{client_tty}"], m.calls)
         self.assertFalse(any(c[0] == "tmux" and "=other" in c for c in m.calls))
         self.assertFalse(any(c[0] == "ps" for c in m.calls))
 
@@ -183,6 +183,17 @@ class Surface(unittest.TestCase):
         m = Machine(running={"Terminal"}, clients={"work": ["/dev/ttys009"]}, osa={focus.TERMINAL_FOCUS: lambda a: "ok"})
         n = node(tmux_panes=[{"tmux_session": "work", "attached": True}], surfaces=None)
         self.assertEqual(self.go(n, (500, START), m), (True, "Shown in Terminal", "Brought Terminal's work to the front.", None))
+
+    def test_tmux_uses_the_default_socket(self):
+        """kaiusap's pane ids and session names come from the default-named socket: every tmux call names it, so
+        $TMUX (the map started inside another server's pane) can't send it elsewhere."""
+        m = Machine(running={"Terminal"}, clients={"work": ["/dev/ttys009"]}, osa={focus.TERMINAL_FOCUS: lambda a: "ok"})
+        n = node(tmux_panes=[{"tmux_session": "work", "attached": True}], surfaces=None)
+        self.assertTrue(self.go(n, (500, START), m)[0])
+        tmux = [c for c in m.calls if c[0] == "tmux"]
+        self.assertTrue(tmux)
+        for c in tmux:
+            self.assertEqual(c[1:3], ["-L", "default"])
 
     def test_no_backends(self):
         self.assertEqual(focus.focus_surface(node(surface(tty="/dev/ttys003")), (500, START), [])[:2], (False, "Not available"))

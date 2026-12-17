@@ -33,7 +33,7 @@ window.kaiusapDemo = () => {
   const dnsId = "7c1e4b9a-52d3-4f60-8a1e-3b9d2c6f0e47";
   const surfaces = {
     "atlas-cld": [{ kind: "terminal", pid: 41207, h: 29, tty: "/dev/ttys003" }],
-    "relay-cld": [{ kind: "terminal", pid: 38114, h: 70, tty: "/dev/ttys001", tmux_pane: pane, command: "tmux attach -t relay" }],
+    "relay-cld": [{ kind: "terminal", pid: 38114, h: 70, tty: "/dev/ttys001", tmux_pane: pane, command: "tmux -L default attach -t '=relay'" }],
     "shop-cld-fe": [{ kind: "terminal", pid: 52990, h: 0.5, tty: "/dev/ttys007" }, { kind: "app", pid: 51873, h: 2.5, host: claudeApp }],
     "dns-cld": [{ kind: "background", pid: 30455, h: 200, command: `claude attach ${dnsId}` }],
     "trade-claude": [{ kind: "app", pid: 60218, h: 7, host: claudeApp }, { kind: "terminal", pid: 61733, h: 1, tty: "/dev/ttys009" }],

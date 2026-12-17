@@ -527,7 +527,7 @@ class Merge(unittest.TestCase):
         host = {"kind": "app", "app_id": "com.anthropic.claudefordesktop", "name": "Claude", "link": "claude://x", "link_opens": "session"}
         surfaces = [
             {"kind": "terminal", "pid": 10, "process_started_at": "2026-12-16T09:00:00Z", "tty": "/dev/pts/3", "tmux_pane": pane,
-             "host": None, "command": "tmux attach -t work"},
+             "host": None, "command": "tmux -L default attach -t '=work'"},
             {"kind": "app", "pid": 11, "process_started_at": "2026-12-16T10:00:00Z", "tty": None, "tmux_pane": None, "host": host,
              "command": None},
             {"kind": "background", "pid": None, "process_started_at": None, "tty": None, "tmux_pane": None, "host": None,
@@ -544,7 +544,7 @@ class Merge(unittest.TestCase):
         host = {"kind": "app", "app_id": "com.anthropic.claudefordesktop", "name": "Claude", "link": None, "link_opens": None}
         surfaces = [
             {"kind": "terminal", "pid": 10, "process_started_at": None, "tty": None, "tmux_pane": {**pane, "extra": 1},
-             "host": None, "command": "tmux attach -t other"},
+             "host": None, "command": "tmux -L default attach -t '=other'"},
             {"kind": "app", "pid": 11, "process_started_at": None, "tty": None, "tmux_pane": None, "host": host, "command": None},
         ]
         n = self.surfaces_of(surfaces=surfaces, tmux_panes=[{"tmux_session": "work", "attached": True}], hosts=[])

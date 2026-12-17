@@ -38,9 +38,14 @@ def attached_tmux_sessions(node):
                               if p.get("attached") and TMUX_NAME.match(p.get("tmux_session") or "")))
 
 
+# kaiusap reads every pane id and session name from the default-named socket, so ask that one too: plain
+# tmux follows $TMUX, and from inside a pane (or with launchd passing TMUX) it would ask a different server.
+TMUX = ["tmux", "-L", "default"]
+
+
 def tmux_client_ttys(session):
     """ttys of the clients attached to a tmux session (list-clients only reads)."""
-    p = subprocess.run(["tmux", "list-clients", "-t", "=" + session, "-F", "#{client_tty}"],
+    p = subprocess.run([*TMUX, "list-clients", "-t", "=" + session, "-F", "#{client_tty}"],
                        capture_output=True, text=True, timeout=5)
     return [t for t in p.stdout.split() if TTY.match(t)] if p.returncode == 0 else []
 
