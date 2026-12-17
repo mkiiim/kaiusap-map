@@ -560,7 +560,7 @@ def focus_outside_tmux(node, backends):
 
 
 # ---------- one surface ----------
-# kaiusap lists each live process running a Claude session as a surface (SPEC §6.11): the Claude desktop app's
+# kaiusap lists each live process running a Claude session as a surface: the Claude desktop app's
 # ("app"), a terminal's ("terminal", maybe in a tmux pane), or one in the background. The page names the one
 # clicked by its pid and start time; the server finds it in a row it has just re-read, never in what the page sent.
 

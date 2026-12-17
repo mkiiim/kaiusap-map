@@ -104,8 +104,9 @@ ALLOWED = {("who", "--json"), ("sessions", "--json"), ("messages", "--preview", 
 # arrives in a minor release (kaiusap adds JSON fields under schema 1), and
 # this becomes that release. A fix the map relies on raises it too: 0.5.2 stopped
 # reporting a pane a session only inherited TMUX_PANE from, which Show in terminal
-# and the attach command would otherwise open.
-KAIUSAP_MIN = (0, 5, 2)
+# and the attach command would otherwise open. 0.7.0 added surfaces, which the
+# panel, the right-click menu and Show in each read.
+KAIUSAP_MIN = (0, 7, 0)
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z\Z")
 FULL_REFRESH = 300  # seconds between full `messages` listings
