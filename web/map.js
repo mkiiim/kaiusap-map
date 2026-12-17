@@ -2068,13 +2068,18 @@ function surfacesOf(d) {
   const list = d.surfaces.filter(s => s && typeof s === "object").sort((a, b) => startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : 0);
   return list.length ? list : null;
 }
-// A surface's words (escaped, for HTML) and glyph. One in the background has no window to bring forward, so it's
-// never a target: its command, when it has one, is copied instead.
+// A tmux surface kaiusap knows no terminal is attached to (attached false; null is unknown, and goes as attached).
+const detachedPane = s => s.kind === "terminal" && !!s.tmux_pane?.tmux_session && s.tmux_pane.attached === false;
+// A surface's words (escaped, for HTML) and glyph. One in the background, or in a tmux session no terminal is attached
+// to, has no window to bring forward, so it's never a target: its command, when it has one, is copied instead.
 function surfaceLook(s) {
   if (s.kind === "background") return { text: "Background", icon14: null, go: false, note: s.command
     ? "Running in the background: there's no window to bring forward, but its command attaches to it in a terminal."
     : "Running in the background: there's no window to bring forward." };
   if (s.kind === "app") return { text: esc(s.host?.name || "its app"), icon14: HOST_ICON_14, go: true };
+  if (detachedPane(s)) return { text: `tmux ${esc(s.tmux_pane.tmux_session)}`, icon14: TERM_ICON_14, go: false, note: s.command
+    ? "Not attached to any terminal, so there's no window to bring forward: its attach line opens it in a terminal."
+    : "Not attached to any terminal, so there's no window to bring forward." };
   if (s.tmux_pane?.tmux_session) return { text: `tmux ${esc(s.tmux_pane.tmux_session)}`, icon14: TERM_ICON_14, go: true };
   return { text: `Terminal${s.tty ? " " + esc(s.tty.replace(/^\/dev\//, "")) : ""}`, icon14: TERM_ICON_14, go: true };
 }
@@ -2086,9 +2091,10 @@ const surfaceOff = s => s.kind !== "app" ? noFocus : noApp
 const surfaceRef = s => esc(JSON.stringify({ pid: s.pid ?? null, process_started_at: s.process_started_at ?? null }));
 const surfaceOf = el => { try { return el.dataset.surface ? JSON.parse(el.dataset.surface) : null; } catch (e) { return null; } };
 // The one place a single button goes (a session row): the newest surface with a window.
-const newestSurface = list => list.filter(s => s.kind !== "background").at(-1) || null;
-// The way back when no surface has a window: the newest background surface's command, which attaches to it.
-const attachCmd = list => list.filter(s => s.kind === "background" && s.command).at(-1)?.command || null;
+const newestSurface = list => list.filter(s => surfaceLook(s).go).at(-1) || null;
+// The way back when no surface has a window: the newest windowless surface's command (in the background, or in a
+// detached tmux session), which attaches to it.
+const attachCmd = list => list.filter(s => !surfaceLook(s).go && s.command).at(-1)?.command || null;
 // A session nothing has open (kaiusap's surfaces is []) that the Claude desktop app started at least once: kaiusap's
 // open_in_app, the app to reopen it in, beside the command line. Offered only with a link that lands on the session and
 // that the server will hand to the app (the same checks as hostOf); kaiusap gives none for a session id that isn't a
@@ -2157,8 +2163,8 @@ function rowAct(n) {
 }
 // A session with surfaces open: the button goes to the newest with a window the server can bring forward (else the
 // newest with one), and says how many are open when it's one of several (the panel and the right-click menu list them
-// all). Greyed out, with the reason, when the server can't bring windows forward or every surface is in the
-// background; every one in the background, and one with a command, copies that command.
+// all). Greyed out, with the reason, when the server can't bring windows forward or no surface has a window (each in
+// the background or in a detached tmux session); with no window anywhere, one with a command copies that command.
 function surfaceRowAct(n, open, name) {
   const cmd = !newestSurface(open) && attachCmd(open);
   if (cmd) return `<button type="button" class="icon row-act" data-rcopy="${esc(cmd)}" aria-label="Copy ${name}'s command" title="Copy: ${esc(cmd)}">${COPY_ICON}</button>`;
@@ -2242,13 +2248,18 @@ function inAppItems(d, a) {
     : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-in-app="1">${HOST_ICON_14}<span class="ctx-text">${a.text}</span></button>`)
     + (cmd ? `<button type="button" role="menuitem" data-ccopy="${esc(cmd)}" title="${esc(cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(cmd)}</code></span></button>` : "");
 }
+// One item per surface with a window; a detached tmux surface's attach line is a Copy command item of its own, never a
+// Show item. With no window anywhere, the newest windowless surface's command, else why there's nothing to offer.
 function surfaceItems(d, open) {
-  const go = open.filter(s => surfaceLook(s).go), cmd = !go.length && attachCmd(open);
-  if (cmd) return `<button type="button" role="menuitem" data-ccopy="${esc(cmd)}" title="${esc(cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(cmd)}</code></span></button>`;
-  if (!go.length) return `<button type="button" role="menuitem" aria-disabled="true">${TERM_ICON_14}<span class="ctx-text">Background<small>${esc(surfaceLook(open[0]).note)}</small></span></button>`;
+  const go = open.filter(s => surfaceLook(s).go), copy = c => `<button type="button" role="menuitem" data-ccopy="${esc(c)}" title="${esc(c)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(c)}</code></span></button>`;
+  const cmd = !go.length && attachCmd(open);
+  if (cmd) return copy(cmd);
+  if (!go.length) { const look = surfaceLook(open[0]); return `<button type="button" role="menuitem" aria-disabled="true">${look.icon14 || TERM_ICON_14}<span class="ctx-text">${look.text}<small>${esc(look.note)}</small></span></button>`; }
+  const tmuxCmds = [...new Set(open.filter(s => detachedPane(s) && s.command).map(s => s.command))];
   return go.map(s => { const look = surfaceLook(s), off = surfaceOff(s); return off
     ? `<button type="button" role="menuitem" aria-disabled="true">${look.icon14}<span class="ctx-text">Show in ${look.text}<small>${esc(off)}</small></span></button>`
-    : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-surface="${surfaceRef(s)}">${look.icon14}<span class="ctx-text">Show in ${look.text}</span></button>`; }).join("");
+    : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-surface="${surfaceRef(s)}">${look.icon14}<span class="ctx-text">Show in ${look.text}</span></button>`; }).join("")
+    + tmuxCmds.map(copy).join("");
 }
 function closeCtx(back = false) {
   clearTimeout(ctxTimer);
@@ -2452,10 +2463,13 @@ function sessionPanel(d) {
   }));
 }
 // Every surface running the session, oldest first, each a button to it. One in the background copies its command,
-// or, with none, is shown but isn't a button. The result of a focus shows beside the status pill, as the one button's does.
+// or, with none, is shown but isn't a button. One in a detached tmux session is shown but isn't a button: its attach
+// line follows the list. The result of a focus shows beside the status pill, as the one button's does.
 function openInList(d, open) {
   return `<div class="open-in"><div class="eyebrow">Open in</div><div class="surfaces">${open.map(s => {
     const look = surfaceLook(s), at = s.process_started_at ? `, since ${esc(new Date(s.process_started_at).toLocaleString())}` : "";
+    // A detached tmux session's way back is its attach line under the list, so here it's named, not a second copy button.
+    if (detachedPane(s)) return `<span class="surface" title="${esc(look.note)}">${look.icon14}<span>${look.text}</span></span>`;
     if (!look.go && s.command) return `<button type="button" data-copy="${esc(s.command)}" data-label="Copy the background session's command" aria-label="Copy the background session's command" title="Copy: ${esc(s.command)}">${COPY_ICON}<span>${look.text}</span></button>`;
     if (!look.go) return `<span class="surface" title="${esc(look.note)}">${look.text}</span>`;
     const off = surfaceOff(s);

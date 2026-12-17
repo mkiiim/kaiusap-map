@@ -120,9 +120,26 @@ class Surface(unittest.TestCase):
         self.assertFalse(any(c[0] == "ps" for c in m.calls))
 
     def test_tmux_pane_not_attached(self):
+        """attached false: no terminal shows it, so nothing is asked of tmux or a terminal, on any machine; the
+        answer points to its attach line."""
         m = Machine()
-        n = node(surface(pane={"tmux_session": "work", "attached": False, "trusted": None}))
+        n = node(surface(pane={"tmux_session": "work", "attached": False, "trusted": None},
+                         command="tmux -L default attach -t '=work'"))
+        ok, short, msg, reason = self.go(n, (500, START), m)
+        self.assertEqual((ok, short, reason), (False, "Not attached", None))
+        self.assertIn("tmux session work isn't attached to any terminal", msg)
+        self.assertIn("attach line", msg)
+        self.assertEqual(m.calls, [])
+        for bs in ([], [focus.HostWin()]):
+            with self.subTest(backends=bs):
+                self.assertEqual(focus.focus_surface(n, (500, START), bs)[:2], (False, "Not attached"))
+
+    def test_tmux_pane_attached_unknown(self):
+        """attached null (kaiusap can't tell): as before, not the detached answer, and still no guess at a window."""
+        m = Machine()
+        n = node(surface(pane={"tmux_session": "work", "attached": None, "trusted": None}))
         self.assertEqual(self.go(n, (500, START), m)[:2], (False, "Not attached"))
+        self.assertFalse(focus.detached_pane(n["surfaces"][0]))
         self.assertEqual(m.calls, [])
 
     def test_terminal_app_by_tty(self):

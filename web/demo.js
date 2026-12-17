@@ -28,11 +28,14 @@ window.kaiusapDemo = () => {
   // The processes running some of the sessions, in the shape of kaiusap's `surfaces`, started `h` hours before the page
   // opened; the rest have none listed, as with an older kaiusap. Each surface's tmux_pane and host are its own: an app
   // still running a session last started in a terminal gives an app surface while the row's hosts is empty (trade-claude).
+  // relay's tmux session has a terminal attached; atlas-impl's has none, so the map offers only its attach line.
   const pane = { tmux_session: "relay", attached: true, trusted: true };
+  const implPane = { tmux_session: "atlas-impl", attached: false, trusted: true };
   const claudeApp = { kind: "app", app_id: "com.anthropic.claudefordesktop", name: "Claude", link: null, link_opens: null };
   const dnsId = "7c1e4b9a-52d3-4f60-8a1e-3b9d2c6f0e47";
   const surfaces = {
     "atlas-cld": [{ kind: "terminal", pid: 41207, h: 29, tty: "/dev/ttys003" }],
+    "atlas-cld-impl": [{ kind: "terminal", pid: 39542, h: 25, tty: "/dev/ttys005", tmux_pane: implPane, command: "tmux -L default attach -t '=atlas-impl'" }],
     "relay-cld": [{ kind: "terminal", pid: 38114, h: 70, tty: "/dev/ttys001", tmux_pane: pane, command: "tmux -L default attach -t '=relay'" }],
     "shop-cld-fe": [{ kind: "terminal", pid: 52990, h: 0.5, tty: "/dev/ttys007" }, { kind: "app", pid: 51873, h: 2.5, host: claudeApp }],
     "dns-cld": [{ kind: "background", pid: 30455, h: 200, command: `claude attach ${dnsId}` }],
@@ -44,6 +47,7 @@ window.kaiusapDemo = () => {
     if (!list) continue;
     n.surfaces = list.map(({ h, ...s }) => ({ tty: null, tmux_pane: null, host: null, command: null, ...s, process_started_at: stamp(h) }));
     if (n.id === "relay-cld") n.tmux_panes = [pane];
+    if (n.id === "atlas-cld-impl") Object.assign(n, { state: "detached", tmux_panes: [implPane] });
     if (n.id === "shop-cld-fe") n.hosts = [claudeApp];
     if (n.id === "trade-claude") n.hosts = [];
     if (n.id === "dns-cld") n.session_id = dnsId;

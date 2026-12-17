@@ -627,12 +627,23 @@ def focus_surface(node, surface, backends=None):
     return (*surface_answer(node, s, backends), None)
 
 
+def detached_pane(s):
+    """True when a tmux surface's pane is known to have no client attached (kaiusap's attached false). Unknown
+    (null) is not detached: it goes the usual way."""
+    pane = s.get("tmux_pane")
+    return s.get("kind") == "terminal" and isinstance(pane, dict) and pane.get("attached") is False
+
+
 def surface_answer(node, s, backends):
     label = node.get("name") or node.get("session_id") or "this session"
     kind = s.get("kind")
     if kind == "background":
         return False, "In the background", ("Running in the background: there's no window to bring forward. "
                                             "Its command attaches to it in a terminal.")
+    if detached_pane(s):
+        # No terminal shows it, so there's nothing to raise on any machine: its attach line is the way back.
+        return False, "Not attached", (f"tmux session {s['tmux_pane'].get('tmux_session')} isn't attached to any terminal, "
+                                       "so there's no window to bring forward. Copy its attach line to open it in a terminal.")
     if not backends:
         return unavailable()
     if kind == "app":
