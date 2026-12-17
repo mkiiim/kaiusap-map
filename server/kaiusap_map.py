@@ -592,8 +592,8 @@ WAVE_RANGES = {
 }
 # The built-in values (TUNED in web/map.js).
 WAVE_DEFAULTS = {
-    "water": {"light": {"every": 1.7, "speed": 50, "fade": 150, "strength": 0.5},
-              "dark": {"every": 1.7, "speed": 50, "fade": 150, "strength": 2.45}},
+    "water": {"light": {"every": 1.7, "speed": 50, "fade": 250, "strength": 0.8},
+              "dark": {"every": 1.7, "speed": 50, "fade": 250, "strength": 1.05}},
     "rings": {"light": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.07},
               "dark": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.36}},
 }
