@@ -1968,11 +1968,10 @@ panel.addEventListener("click", e => {
   const c = e.target.closest("[data-copy]");
   if (c) {
     // Each copy button names what it copies (data-label); the command's says "Copy command".
-    // One with words beside its glyph (a background surface's button) says Copied in their place.
-    const label = c.dataset.label || "Copy command", title = c.title, was = c.innerHTML, words = c.querySelector("span");
+    const label = c.dataset.label || "Copy command", title = c.title;
     navigator.clipboard?.writeText(c.dataset.copy).then(() => {
-      c.innerHTML = words ? `${COPIED_ICON}<span>Copied</span>` : COPIED_ICON; c.title = "Copied"; c.setAttribute("aria-label", "Copied");
-      setTimeout(() => { c.innerHTML = words ? was : COPY_ICON; c.title = title; c.setAttribute("aria-label", label); }, 1200);
+      c.innerHTML = COPIED_ICON; c.title = "Copied"; c.setAttribute("aria-label", "Copied");
+      setTimeout(() => { c.innerHTML = COPY_ICON; c.title = title; c.setAttribute("aria-label", label); }, 1200);
     }, () => {});
     return;
   }
@@ -2074,10 +2073,11 @@ function surfacesOf(d) {
 // A tmux surface kaiusap knows no terminal is attached to (attached false; null is unknown, and goes as attached).
 const detachedPane = s => s.kind === "terminal" && !!s.tmux_pane?.tmux_session && s.tmux_pane.attached === false;
 // A surface's words (escaped, for HTML) and glyph. One in the background, or in a tmux session no terminal is attached
-// to, has no window to bring forward, so it's never a target: its command, when it has one, is copied instead.
+// to, has no window to bring forward, so it's never a target: its command, when it has one, is its way back, as a
+// line of its own in the command column (attachLines) and a Copy command item in the right-click menu.
 function surfaceLook(s) {
   if (s.kind === "background") return { text: "Background", icon14: null, go: false, note: s.command
-    ? "Running in the background: there's no window to bring forward, but its command attaches to it in a terminal."
+    ? "Running in the background, so there's no window to bring forward: its attach line opens it in a terminal."
     : "Running in the background: there's no window to bring forward." };
   if (s.kind === "app") return { text: esc(s.host?.name || "its app"), icon14: HOST_ICON_14, go: true };
   if (detachedPane(s)) return { text: `tmux ${esc(s.tmux_pane.tmux_session)}`, icon14: TERM_ICON_14, go: false, note: s.command
@@ -2251,18 +2251,17 @@ function inAppItems(d, a) {
     : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-in-app="1">${HOST_ICON_14}<span class="ctx-text">${a.text}</span></button>`)
     + (cmd ? `<button type="button" role="menuitem" data-ccopy="${esc(cmd)}" title="${esc(cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(cmd)}</code></span></button>` : "");
 }
-// One item per surface with a window; a detached tmux surface's attach line is a Copy command item of its own, never a
-// Show item. With no window anywhere, the newest windowless surface's command, else why there's nothing to offer.
+// One item per surface with a window; a windowless surface's command (one in the background, or a detached tmux
+// surface's attach line) is a Copy command item of its own, never a Show item, each command once. With no window
+// and no command anywhere, why there's nothing to offer.
 function surfaceItems(d, open) {
   const go = open.filter(s => surfaceLook(s).go), copy = c => `<button type="button" role="menuitem" data-ccopy="${esc(c)}" title="${esc(c)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(c)}</code></span></button>`;
-  const cmd = !go.length && attachCmd(open);
-  if (cmd) return copy(cmd);
-  if (!go.length) { const look = surfaceLook(open[0]); return `<button type="button" role="menuitem" aria-disabled="true" title="${esc(look.note)}">${look.icon14 || TERM_ICON_14}<span class="ctx-text">${look.text}<small>${esc(look.note)}</small></span></button>`; }
-  const tmuxCmds = [...new Set(open.filter(s => detachedPane(s) && s.command).map(s => s.command))];
+  const cmds = [...new Set(open.filter(s => !surfaceLook(s).go && s.command).map(s => s.command))];
+  if (!go.length && !cmds.length) { const look = surfaceLook(open[0]); return `<button type="button" role="menuitem" aria-disabled="true" title="${esc(look.note)}">${look.icon14 || TERM_ICON_14}<span class="ctx-text">${look.text}<small>${esc(look.note)}</small></span></button>`; }
   return go.map(s => { const look = surfaceLook(s), off = surfaceOff(s); return off
     ? `<button type="button" role="menuitem" aria-disabled="true" title="${esc(off)}">${look.icon14}<span class="ctx-text">Show in ${look.text}<small>${esc(off)}</small></span></button>`
     : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-surface="${surfaceRef(s)}">${look.icon14}<span class="ctx-text">Show in ${look.text}</span></button>`; }).join("")
-    + tmuxCmds.map(copy).join("");
+    + cmds.map(copy).join("");
 }
 function closeCtx(back = false) {
   clearTimeout(ctxTimer);
@@ -2384,7 +2383,7 @@ function sessionPanel(d) {
   // so the heading is as tall with no buttons as with them.
   const extra = back.note && back.note !== fwd?.note ? back.note : "";
   const tipOn = back.cmd ? "cmd" : app ? "app" : fwd ? "fwd" : open ? "open" : "", more = t => extra ? `${t} ${extra}` : t;
-  // The command lines (kaiusap's command, or each detached tmux surface's attach line) go in a column of their own,
+  // The command lines (kaiusap's command, or each background or detached tmux surface's attach line) go in a column of their own,
   // beside the title, status and buttons, so a session with a command is no taller than one without; on a narrow
   // panel the column drops below them (index.html). Beside them, a line too long for the column trails off with "…"
   // (clampCmds); stacked, it wraps in full. Either way it shows whole on hover, and its copy button copies all of it.
@@ -2516,18 +2515,16 @@ function clampCmds() {
 new ResizeObserver(() => clampCmds()).observe(panel);
 document.fonts?.ready.then(() => clampCmds());
 // Every surface running the session, oldest first, each a button to it, with no label above them: the buttons say
-// where. One in the background copies its command, or, with none, is shown but isn't a button. One in a detached tmux
-// session is shown but isn't a button: its attach line is in the command column beside the row. The result of a
+// where. One in the background, or in a detached tmux session, is shown but isn't a button: its command, when it has
+// one, is in the command column beside the row. The result of a
 // focus shows beside the status pill, as the one button's does. `extra`, the session's note when no command line
 // carries it, ends each tooltip.
 function openInList(d, open, extra = "") {
   const tip = t => esc(extra ? `${t} ${extra}` : t);
   return `<div class="open-in"><div class="surfaces">${open.map(s => {
     const look = surfaceLook(s), at = s.process_started_at ? `, since ${new Date(s.process_started_at).toLocaleString()}` : "";
-    // A detached tmux session's way back is its attach line beside the row, so here it's named, not a second copy button.
-    if (detachedPane(s)) return `<span class="surface" title="${tip(look.note)}">${look.icon14}<span>${look.text}</span></span>`;
-    if (!look.go && s.command) return `<button type="button" data-copy="${esc(s.command)}" data-label="Copy the background session's command" aria-label="Copy the background session's command" title="${tip(`Copy: ${s.command}`)}">${COPY_ICON}<span>${look.text}</span></button>`;
-    if (!look.go) return `<span class="surface" title="${tip(look.note)}">${look.text}</span>`;
+    // A windowless surface's way back is its command beside the row, so here it's named, not a second copy button.
+    if (!look.go) return `<span class="surface" title="${tip(look.note)}">${look.icon14 || ""}${look.icon14 ? `<span>${look.text}</span>` : look.text}</span>`;
     const off = surfaceOff(s);
     // look.text is escaped already, so the title is built from parts: escape the rest, not it twice.
     return `<button type="button" data-sfocus data-surface="${surfaceRef(s)}" ${off
@@ -2540,11 +2537,12 @@ function inAppButton(a, extra = "") {
   return `<div class="open-in"><div class="surfaces"><button type="button" data-afocus ${a.off
     ? `aria-disabled="true" title="${esc(extra ? `${a.off} ${extra}` : a.off)}"` : `title="${a.tip("this session")}${extra ? esc(`. ${extra}`) : ""}"`}>${HOST_ICON_14}<span>${a.text}</span></button></div></div>`;
 }
-// A tmux surface's own attach command, as the copyable line the map shows for kaiusap's command: kaiusap's, not built.
-// None for a tmux session a terminal is attached to (attached true): its button brings that terminal forward, so the
-// map doesn't also offer a second way in. Detached (false) and unknown (null) keep the line.
+// A surface's own attach command, as the copyable line the map shows for kaiusap's command: kaiusap's, not built.
+// One in the background has claude attach; a tmux surface has tmux attach, except one a terminal is attached to
+// (attached true): its button brings that terminal forward, so the map doesn't also offer a second way in. Detached
+// (false) and unknown (null) keep the line. Each command once, oldest surface's first.
 function attachLines(open) {
-  const cmds = [...new Set(open.filter(s => s.tmux_pane && s.command && s.tmux_pane.attached !== true).map(s => s.command))];
+  const cmds = [...new Set(open.filter(s => s.command && (s.kind === "background" || (s.tmux_pane && s.tmux_pane.attached !== true))).map(s => s.command))];
   return cmds.map(c => `<div class="cmd"><code title="${esc(c)}">${esc(c)}</code><button type="button" class="icon" data-copy="${esc(c)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>`).join("");
 }
 // One word per state, so every pill in a thread list is the same width; the full state is on hover.
