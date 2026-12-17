@@ -203,7 +203,7 @@ class SettingsFile(unittest.TestCase):
     def test_created_when_missing(self):
         with redirect_stderr(StringIO()):
             made = km.create_settings()
-        self.assertEqual(made, self.file)
+        self.assertEqual(made, (self.file, "created"))
         text = self.file.read_text()
         self.assertTrue(text.startswith("# kaiusap-map settings."))
         s, err = self.read()
@@ -213,6 +213,48 @@ class SettingsFile(unittest.TestCase):
                 self.assertEqual(s["waves"][look][theme], km.WAVE_DEFAULTS[look][theme])
         self.assertEqual(err, "")
         self.assertEqual([p.name for p in self.file.parent.iterdir()], ["settings.toml"])  # no temporary file left
+
+    def test_starter_sets_only_tuning(self):
+        # Every wave value is commented out, so the built-in values still reach the file's owner when they change.
+        with redirect_stderr(StringIO()):
+            km.create_settings()
+        with open(self.file, "rb") as f:
+            self.assertEqual(tomllib.load(f), {"waves": {"tuning": False}})
+        text = self.file.read_text()
+        self.assertIn("# [waves.water.dark]\n", text)
+        self.assertIn(f"# fade = {km.WAVE_DEFAULTS['water']['dark']['fade']}\n", text)
+
+    def test_starter_uncommented_reads_back(self):
+        # Removing every # from the tables gives the built-in values.
+        with redirect_stderr(StringIO()):
+            km.create_settings()
+        lines = self.file.read_text().split("\n")
+        start = lines.index("tuning = false")
+        self.write("\n".join(lines[:start + 1] + [l.removeprefix("# ") for l in lines[start + 1:]]))
+        s, err = self.read()
+        self.assertEqual({k: v for k, v in s["waves"].items() if k != "tuning"}, km.WAVE_DEFAULTS)
+        self.assertEqual(err, "")
+
+    def test_old_starter_updated(self):
+        # A file an older map wrote and nobody edited: replaced, so it no longer pins the old values.
+        old = km.SETTINGS_HEADER + km.toml_dumps(km.OLD_STARTER)
+        self.write(old)
+        with redirect_stderr(StringIO()):
+            self.assertEqual(km.create_settings(), (self.file, "updated"))
+        s, err = self.read()
+        self.assertEqual(s["waves"]["water"]["dark"], km.WAVE_DEFAULTS["water"]["dark"])
+        self.assertIn("commented out", self.file.read_text())
+
+    def test_edited_old_starter_left_alone(self):
+        edited = km.toml_dumps(km.OLD_STARTER).replace("fade = 150\n", "fade = 160\n", 1)
+        self.write(edited)
+        self.assertIsNone(km.create_settings())
+        self.assertEqual(self.file.read_text(), edited)
+
+    def test_unreadable_file_left_alone(self):
+        self.write("this isn't toml [")
+        self.assertIsNone(km.create_settings())
+        self.assertEqual(self.file.read_text(), "this isn't toml [")
 
     def test_existing_file_left_alone(self):
         self.write("[waves]\ntuning = true\n")
@@ -527,15 +569,15 @@ class Merge(unittest.TestCase):
         host = {"kind": "app", "app_id": "com.anthropic.claudefordesktop", "name": "Claude", "link": "claude://x", "link_opens": "session"}
         surfaces = [
             {"kind": "terminal", "pid": 10, "process_started_at": "2026-12-16T09:00:00Z", "tty": "/dev/pts/3", "tmux_pane": pane,
-             "host": None, "command": "tmux attach -t work"},
+             "host": None, "command": "tmux -L default attach -t '=work'"},
             {"kind": "app", "pid": 11, "process_started_at": "2026-12-16T10:00:00Z", "tty": None, "tmux_pane": None, "host": host,
              "command": None},
             {"kind": "background", "pid": None, "process_started_at": None, "tty": None, "tmux_pane": None, "host": None,
              "command": "claude attach 0f3c9a2e"},
         ]
-        n = self.surfaces_of(surfaces=surfaces, tmux_panes=[pane], hosts=[host], open_in_app={"link": "claude://x"})
+        n = self.surfaces_of(surfaces=surfaces, tmux_panes=[pane], hosts=[host], open_in_app={**host, "pid": None})
         self.assertEqual(n["surfaces"], surfaces)
-        self.assertEqual(n["open_in_app"], {"link": "claude://x"})
+        self.assertIsNone(n["open_in_app"])  # open somewhere: never offered, whatever the row says
 
     def test_pane_and_host_are_the_surfaces_own(self):
         """Not looked up in the row's tmux_panes and hosts: an app still running a session last started in a terminal
@@ -544,7 +586,7 @@ class Merge(unittest.TestCase):
         host = {"kind": "app", "app_id": "com.anthropic.claudefordesktop", "name": "Claude", "link": None, "link_opens": None}
         surfaces = [
             {"kind": "terminal", "pid": 10, "process_started_at": None, "tty": None, "tmux_pane": {**pane, "extra": 1},
-             "host": None, "command": "tmux attach -t other"},
+             "host": None, "command": "tmux -L default attach -t '=other'"},
             {"kind": "app", "pid": 11, "process_started_at": None, "tty": None, "tmux_pane": None, "host": host, "command": None},
         ]
         n = self.surfaces_of(surfaces=surfaces, tmux_panes=[{"tmux_session": "work", "attached": True}], hosts=[])
@@ -567,6 +609,39 @@ class Merge(unittest.TestCase):
         self.assertEqual(self.surfaces_of(surfaces=bad + [good])["surfaces"], [good])
         self.assertEqual(self.surfaces_of(surfaces=bad)["surfaces"], [])
         self.assertIsNone(self.surfaces_of(open_in_app="claude://x")["open_in_app"])
+
+
+    OPEN_IN_APP = {"kind": "app", "app": "claude-desktop", "name": "Claude", "version": "5.11492.5",
+                   "app_id": "com.anthropic.claudefordesktop", "path": None, "pid": None, "session_id": "local_0f3c9a2e",
+                   "link": "claude://code/continue?session=local_0f3c9a2e&source=desktop_action", "link_opens": "session",
+                   "window": None, "archived": None}
+
+    def test_open_in_app_beside_no_surfaces(self):
+        """Nothing has the session open: the app kaiusap offers, in a hosts entry's shape, with the resume line too."""
+        n = self.surfaces_of(surfaces=[], command="claude --resume s2", open_in_app=self.OPEN_IN_APP)
+        self.assertEqual(n["open_in_app"], {k: self.OPEN_IN_APP[k] for k in ("kind", "app_id", "name", "link", "link_opens")})
+        self.assertEqual(n["command"], "claude --resume s2")
+
+    def test_open_in_app_with_no_link_is_kept(self):
+        """A session id that isn't a UUID gives no link: kept, and the page doesn't offer it."""
+        n = self.surfaces_of(surfaces=[], open_in_app={**self.OPEN_IN_APP, "link": None, "link_opens": None})
+        self.assertEqual((n["open_in_app"]["link"], n["open_in_app"]["link_opens"]), (None, None))
+
+    def test_open_in_app_only_beside_no_surfaces(self):
+        """A surface open, or kaiusap unable to tell (null, absent), and the row's open_in_app is dropped."""
+        terminal = {"kind": "terminal", "pid": 1, "process_started_at": None, "tty": None, "tmux_pane": None, "host": None,
+                    "command": None}
+        for more in ({"surfaces": [terminal]}, {"surfaces": None}, {}):
+            with self.subTest(more=more):
+                self.assertIsNone(self.surfaces_of(open_in_app=self.OPEN_IN_APP, **more)["open_in_app"])
+
+    def test_malformed_open_in_app_dropped(self):
+        h = self.OPEN_IN_APP
+        for bad in (True, "claude://x", [h], {**h, "kind": "web"}, {**h, "kind": None}, {**h, "name": 5}, {**h, "app_id": ""},
+                    {**h, "link": ["claude://x"]}, {**h, "link": "x" * 2049}, {**h, "link_opens": 1}, {**h, "pid": "1"},
+                    {**h, "pid": True}, {**h, "pid": -1}):
+            with self.subTest(bad=bad):
+                self.assertIsNone(self.surfaces_of(surfaces=[], open_in_app=bad)["open_in_app"])
 
 
 class LayoutStore(unittest.TestCase):

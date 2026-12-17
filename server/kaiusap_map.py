@@ -12,8 +12,12 @@ Polls only while at least one page is connected.
 Three actions besides reading. POST /api/focus brings a session's terminal
 window to the front (focus.py: Ghostty or Terminal.app, on macOS), for a
 session kaiusap reports in an attached tmux session, or outside tmux in a
-titled Ghostty split. It never touches kaiusap, and changes nothing in tmux:
-it only lists clients. POST /api/layout saves where the map's sessions sit
+titled Ghostty split; given one of the session's surfaces, to that one (its
+tmux session, its Terminal tab or Ghostty split, or its app); asked for the
+app a session nothing has open in can be reopened in, to that app, on the
+session (kaiusap's open_in_app). On Windows only the app works: the Claude
+app opened through its claude:// link to the session. It never touches
+kaiusap, and changes nothing in tmux: it only lists clients. POST /api/layout saves where the map's sessions sit
 and which are pinned, one layout for desktops and one for phones, in
 layouts.json in the server's state folder; pin changes go on to the other
 open maps with the same layout. POST /api/settings/waves saves the ocean
@@ -24,7 +28,7 @@ Installed, it's the `kaiusap-map` command, with web/ beside this file; in the
 repo it runs as `python3 server/kaiusap_map.py`, with web/ one folder up.
 """
 
-__version__ = "0.5.6"
+__version__ = "0.5.7"
 
 import argparse
 import contextlib
@@ -103,7 +107,7 @@ ALLOWED = {("who", "--json"), ("sessions", "--json"), ("messages", "--preview", 
 # and the attach command would otherwise open.
 KAIUSAP_MIN = (0, 5, 2)
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
-ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z\Z")
 FULL_REFRESH = 300  # seconds between full `messages` listings
 KAIUSAP_VERSION_EVERY = 60  # seconds between `version` checks, so an upgrade shows without a restart
 KAIUSAP_TIMEOUT = 15
@@ -259,8 +263,8 @@ def merge(who, sessions):
             # The processes running the session; None (an older kaiusap, Codex, or kaiusap can't tell) keeps
             # the map as it was, so null and [] stay apart.
             "surfaces": clean_surfaces(s),
-            # Passed through for the page; what it means is the page's business (not used yet).
-            "open_in_app": s.get("open_in_app") if isinstance(s.get("open_in_app"), (dict, bool)) else None,
+            # The app to reopen a session nothing has open in: only beside surfaces [], as kaiusap gives it.
+            "open_in_app": clean_open_in_app(s),
         })
         if not n.get("name"):
             n["name"] = s.get("name")
@@ -309,6 +313,16 @@ def clean_host(h):
     if not (isinstance(h, dict) and h.get("kind") == "app" and all(_text(h.get(k), 2048 if k == "link" else 200) for k in keys)):
         return False
     return {"kind": "app", **{k: h.get(k) for k in keys}}
+
+
+def clean_open_in_app(row):
+    """The row's `open_in_app`, the app a session nothing has open in can be reopened in, in the shape of a hosts
+    entry, or None. kaiusap sets it only while `surfaces` is []: with a surface open, or kaiusap unable to tell,
+    the map never offers it, whatever the row says. Its pid is null (nothing runs the session); its link may be."""
+    h = row.get("open_in_app")
+    if not isinstance(h, dict) or row.get("surfaces") != [] or not (h.get("pid") is None or (type(h["pid"]) is int and h["pid"] > 0)):
+        return None
+    return clean_host(h) or None
 
 
 def clean_surfaces(row):
@@ -378,7 +392,11 @@ class Hub:
             "version": __version__, "build": BUILD, "kaiusap": self.kaiusap,
             "error": self.error, "warnings": self.warnings, "nodes": self.nodes,
             "spawned": self.spawned,
+            # Which ways back work on this machine: why a terminal can't come forward, why an app can't open a
+            # session (both None on macOS), and whether an app is opened by its claude:// link alone (Windows).
             "focus_unavailable": focus.unavailable_reason(),
+            "app_unavailable": focus.app_unavailable_reason(),
+            "app_by_link": focus.app_by_link(),
             "messages": sorted(self.messages.values(), key=lambda m: (m["at"], m["id"])),
         })
 
@@ -658,8 +676,8 @@ WAVE_RANGES = {
 }
 # The built-in values (TUNED in web/map.js).
 WAVE_DEFAULTS = {
-    "water": {"light": {"every": 1.7, "speed": 50, "fade": 150, "strength": 0.5},
-              "dark": {"every": 1.7, "speed": 50, "fade": 150, "strength": 2.45}},
+    "water": {"light": {"every": 1.7, "speed": 50, "fade": 250, "strength": 0.8},
+              "dark": {"every": 1.7, "speed": 50, "fade": 250, "strength": 1.05}},
     "rings": {"light": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.07},
               "dark": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.36}},
 }
@@ -820,10 +838,12 @@ def write_settings(text):
         raise
 
 
-# The file the map writes when there's none yet: every setting, at the built-in values, so there's something to edit.
+# The file the map writes when there's none yet: [waves] tuning, then every other setting at its built-in value,
+# commented out, so there's something to edit and the built-in values still reach you when they change.
 SETTINGS_STARTER_HEADER = (
-    "# kaiusap-map settings. The map wrote this file with its built-in values; edit it, then reload the map.\n"
-    "# A value you delete, or one the map can't use, falls back to the built-in one.\n"
+    "# kaiusap-map settings. The map wrote this file with its built-in values, commented out; to change one, remove\n"
+    "# the # in front of it and of its table's header, edit it, then reload the map. A value left commented out, or\n"
+    "# one the map can't use, falls back to the built-in one, which can change when the map is updated.\n"
     "#\n"
     "# [waves] tuning = true shows the waves' tuning sliders under Waves in View options. Moving one rewrites this\n"
     "# file, so comments added here don't survive that.\n"
@@ -834,19 +854,47 @@ SETTINGS_STARTER_HEADER = (
     "#   fade      map px a wave travels before it's gone\n"
     "#   strength  how strongly it's drawn\n\n")
 
+# What older maps (0.3.10 to 0.5.6) wrote as the starter file, as tomllib reads it: every value set, at the built-in
+# values of the time. A file that still reads exactly so was never edited, and is replaced by today's starter.
+OLD_STARTER = {"waves": {"tuning": False,
+                         "water": {"light": {"every": 1.7, "speed": 50, "fade": 150, "strength": 0.5},
+                                   "dark": {"every": 1.7, "speed": 50, "fade": 150, "strength": 2.45}},
+                         "rings": {"light": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.07},
+                                   "dark": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.36}}}}
+
+
+def settings_starter():
+    """The starter file's text: the header, [waves] tuning = false, then each look and theme's table commented out."""
+    body = toml_dumps({"waves": {"tuning": False}})
+    for look, themes in WAVE_DEFAULTS.items():
+        for theme, values in themes.items():
+            table = toml_dumps({"waves": {look: {theme: values}}})
+            body += "\n" + "".join(f"# {line}\n" for line in table.splitlines())
+    return SETTINGS_STARTER_HEADER + body
+
 
 def create_settings():
-    """Write the starter file when there's no settings file yet. Returns its path when it wrote one, else None; a
-    file it can't write is a warning, never a reason not to start."""
-    if settings_file().exists():
-        return None
+    """Write the starter file when there's no settings file yet, or replace one an older map wrote that was never
+    edited. Returns (path, "created" or "updated") when it wrote one, else None; a file it can't write is a warning,
+    never a reason not to start."""
+    path = settings_file()
     with _settings_lock:
+        if path.exists():
+            try:
+                with open(path, "rb") as f:
+                    if tomllib.load(f) != OLD_STARTER:
+                        return None
+            except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+                return None
+            done = "updated"
+        else:
+            done = "created"
         try:
-            write_settings(SETTINGS_STARTER_HEADER + toml_dumps({"waves": {"tuning": False, **WAVE_DEFAULTS}}))
+            write_settings(settings_starter())
         except OSError as e:
-            print(f"kaiusap-map: couldn't create {settings_file()}: {e}", file=sys.stderr, flush=True)
+            print(f"kaiusap-map: couldn't {done[:-1]} {path}: {e}", file=sys.stderr, flush=True)
             return None
-    return settings_file()
+    return path, done
 
 
 def machine_name():
@@ -922,8 +970,13 @@ def make_handler(hub, port, names=()):
                 n = int(self.headers.get("Content-Length") or 0)
                 req = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
                 node_id = str(req.get("id", ""))
-            except (ValueError, json.JSONDecodeError):
+                # The surface the page picked, if any: found again in the re-read row, never taken as sent.
+                surface = focus.surface_ref(req.get("surface"))
+                # Or the app to reopen a session nothing has open in, from the re-read row's open_in_app.
+                in_app = req.get("open_in_app") is True
+            except (ValueError, json.JSONDecodeError, AttributeError):
                 return self.send_error(HTTPStatus.BAD_REQUEST)
+            reason = None
             if hub.demo:
                 ok, short, msg = False, "Example data", "Example data has no real terminals."
             else:
@@ -936,11 +989,16 @@ def make_handler(hub, port, names=()):
                                   if node and s.get("session_key") == node.get("session_key")), None)
                     if not fresh:
                         ok, short, msg = False, "Session closed", "kaiusap doesn't report that session as open any more."
-                    else:
+                    elif in_app:
+                        ok, short, msg, reason = focus.focus_open_in_app(fresh)
+                    elif surface is None:
                         ok, short, msg = focus.focus_terminal(fresh)
+                    else:
+                        ok, short, msg, reason = focus.focus_surface(fresh, surface)
                 except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as e:
                     ok, short, msg = False, "Failed", f"Couldn't reach the terminal: {e}"
-            self.body(json.dumps({"ok": ok, "short": short, "message": msg}).encode(), "application/json")
+            answer = {"ok": ok, "short": short, "message": msg, **({"reason": reason} if reason else {})}
+            self.body(json.dumps(answer).encode(), "application/json")
 
         def save_layout(self):
             # {"key": "desktop", "tab": "<page id>", "units": "px", "nodes": {id: {x, y, pinned}}}: only the
@@ -1122,8 +1180,8 @@ def running():
 
 
 TAILSCALE_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-TAILNET_IP = re.compile(r"^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}$")
-DNS_NAME = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+TAILNET_IP = re.compile(r"^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\Z")
+DNS_NAME = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+\Z")
 
 
 def tailnet():
@@ -1323,7 +1381,8 @@ def main():
     if not args.demo:
         made = create_settings()
         if made:
-            print(f"kaiusap-map: created {made}, with the built-in settings", flush=True)
+            path, done = made
+            print(f"kaiusap-map: {done} {path}, with the built-in settings commented out", flush=True)
 
     hub = Hub(exe, max(1.0, args.interval), args.demo)
     handler = make_handler(hub, args.port, names)

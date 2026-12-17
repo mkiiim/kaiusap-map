@@ -10,10 +10,14 @@ and Terminal.app, through AppleScript. On Linux it would be the window manager
 (KWin, Hyprland, X11 through wmctrl), which can raise any terminal's window by
 its title. One more backend opens a session in the app that hosts it (the
 Claude desktop app, from kaiusap's `hosts`), through that app's own link; a
-host comes before any terminal, since that is where the session runs. On a
-platform with no backends, Show in terminal says it isn't available.
+host comes before any terminal, since that is where the session runs. On
+Windows that app backend is the only one: it opens the Claude app's own
+claude:// link to a session through Windows' handler for the scheme, and a
+terminal there can't be brought forward yet. On a platform with no backends,
+Show in terminal says it isn't available.
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -21,9 +25,9 @@ from functools import cached_property
 
 # Targets go to the terminal app as arguments, never into script text, and are
 # checked against these patterns first anyway. A tty is macOS's /dev/ttys003 or
-# Linux's /dev/pts/3.
-TMUX_NAME = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
-TTY = re.compile(r"^/dev/(ttys?[0-9]{1,4}|pts/[0-9]{1,4})$")
+# Linux's /dev/pts/3. Each ends in \Z, not $, which also matches before a final newline.
+TMUX_NAME = re.compile(r"^[A-Za-z0-9._~-]{1,128}\Z")
+TTY = re.compile(r"^/dev/(ttys?[0-9]{1,4}|pts/[0-9]{1,4})\Z")
 
 # A backend's answer: "ok", "none" (no window shows it), "several" (more than
 # one titled split matches, so it won't guess), "denied" (the OS refused
@@ -38,9 +42,14 @@ def attached_tmux_sessions(node):
                               if p.get("attached") and TMUX_NAME.match(p.get("tmux_session") or "")))
 
 
+# kaiusap reads every pane id and session name from the default-named socket, so ask that one too: plain
+# tmux follows $TMUX, and from inside a pane (or with launchd passing TMUX) it would ask a different server.
+TMUX = ["tmux", "-L", "default"]
+
+
 def tmux_client_ttys(session):
     """ttys of the clients attached to a tmux session (list-clients only reads)."""
-    p = subprocess.run(["tmux", "list-clients", "-t", "=" + session, "-F", "#{client_tty}"],
+    p = subprocess.run([*TMUX, "list-clients", "-t", "=" + session, "-F", "#{client_tty}"],
                        capture_output=True, text=True, timeout=5)
     return [t for t in p.stdout.split() if TTY.match(t)] if p.returncode == 0 else []
 
@@ -103,6 +112,12 @@ class Backend:
     label = ""
     titles = False
     opens = False
+    # Whether an app is opened by its bundle id (macOS), so a host without one is passed over; on Windows the
+    # app has none, and a host is opened by its link alone.
+    needs_id = True
+    # The macOS app bundle's name ("Terminal" for Terminal.app), so a surface's terminal app, found above its
+    # process, picks its backend.
+    bundle = None
     # The sentence after "<OS> didn't allow the map server to control <apps>."
     os_name = ""
     permission_help = ""
@@ -118,6 +133,10 @@ class Backend:
     def focus_titled(self, node):
         """Bring forward the one split titled with this session (only when `titles`)."""
         return "none"
+
+    def focus_tty(self, tty):
+        """Bring forward the tab whose tty this is; None when this app can't find a tab by its tty."""
+        return None
 
     def focus_session(self, node):
         """Bring forward the app hosting this session, on that session (only when `opens`). Answer
@@ -198,11 +217,11 @@ on run argv
   end tell
 end run
 """
-GHOSTTY_ID = re.compile(r"^[0-9A-Fa-f-]{36}$")
+GHOSTTY_ID = re.compile(r"^[0-9A-Fa-f-]{36}\Z")
 
 
 class GhosttyMac(MacBackend):
-    label, process, titles = "Ghostty", "ghostty", True
+    label, process, titles, bundle = "Ghostty", "ghostty", True, "Ghostty"
 
     def focus_tmux(self, tmux):
         return osa(GHOSTTY_FOCUS, tmux.name)
@@ -239,12 +258,15 @@ end run
 
 
 class TerminalMac(MacBackend):
-    label, process = "Terminal", "Terminal"
+    label, process, bundle = "Terminal", "Terminal", "Terminal"
+
+    def focus_tty(self, tty):
+        return osa(TERMINAL_FOCUS, tty)
 
     def focus_tmux(self, tmux):
         failed = None
         for tty in tmux.client_ttys:
-            r = osa(TERMINAL_FOCUS, tty)
+            r = self.focus_tty(tty)
             if r in ("ok", "denied"):
                 return r
             if r.startswith("error:"):
@@ -255,8 +277,8 @@ class TerminalMac(MacBackend):
 # A session's host, from kaiusap's `hosts`: apps, editors or pages, preferred first. The map
 # opens only an app, only by its bundle id, and only with a link in a scheme of the app's own: never a
 # file, web or script URL, whatever kaiusap says. The link goes to `open` as an argument, never a shell.
-BUNDLE_ID = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
-LINK = re.compile(r"^([a-z][a-z0-9+.-]{0,31}):[\x21-\x7e]{1,480}$")
+BUNDLE_ID = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\Z")
+LINK = re.compile(r"^([a-z][a-z0-9+.-]{0,31}):[\x21-\x7e]{1,480}\Z")
 REFUSED_SCHEMES = {"file", "http", "https", "javascript", "data", "about", "ftp", "blob", "vbscript"}
 
 
@@ -266,13 +288,31 @@ def safe_link(link):
     return link if m and m.group(1) not in REFUSED_SCHEMES else None
 
 
-def host_of(node):
+def host_of(node, needs_id=True):
     """The first host the map can open: an app with a valid bundle id. Its link is kept only when safe;
-    without one the app is brought forward but not on the session."""
+    without one the app is brought forward but not on the session. Where apps have no bundle id (Windows,
+    `needs_id` False), an app whose link is a Claude app link to a session, which is all there is to open."""
     for h in node.get("hosts") or []:
-        if isinstance(h, dict) and h.get("kind") == "app" and BUNDLE_ID.match(h.get("app_id") or ""):
+        if not (isinstance(h, dict) and h.get("kind") == "app"):
+            continue
+        if needs_id and BUNDLE_ID.match(h.get("app_id") or ""):
             return {**h, "link": safe_link(h.get("link"))}
+        if not needs_id and claude_link(h.get("link")):
+            return {**h, "link": h["link"]}
     return None
+
+
+# The Claude app's links to a session, the only links the map opens where an app has no bundle id (Windows):
+# kaiusap's resume link, by Claude Code's session id (a lowercase UUID), or the app's own continue link. Windows
+# hands a link to the program registered for its scheme on that program's command line, so everything after
+# the session is held to plain query words: no quotes, spaces, percent signs or shell characters.
+CLAUDE_LINK = re.compile(r"claude://(resume\?session=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                         r"|code/continue\?session=[A-Za-z0-9_.~-]{1,128}(&[A-Za-z0-9_.~-]{1,64}=[A-Za-z0-9_.~-]{0,128}){0,8})")
+
+
+def claude_link(link):
+    """The link when it passes the map's link checks and is a Claude app link to a session, else None."""
+    return link if safe_link(link) and CLAUDE_LINK.fullmatch(link) else None
 
 
 # A session popped out of the Claude desktop app into its own window: that window is titled with the
@@ -337,9 +377,36 @@ class HostMac(MacBackend):
         return "ok" if p.returncode == 0 else "error: " + (p.stderr.strip()[:200] or f"open exited {p.returncode}")
 
 
+class HostWin(Backend):
+    """The Claude desktop app on Windows, which has no bundle id: opened on the session through its own
+    claude:// link, handed to the program Windows has registered for the scheme (os.startfile, never a
+    shell), and only when the link is one of the app's links to a session. Like `open -b`, that starts the
+    app when it isn't running. A session popped out into its own window isn't raised first, as it is on
+    macOS: the link switches the main window to it."""
+    label, opens, needs_id, os_name = "the app", True, False, "Windows"
+
+    def available(self):
+        return True
+
+    def label_for(self, node):
+        h = host_of(node, needs_id=False)
+        return (h and h.get("name")) or self.label
+
+    def focus_session(self, node):
+        h = host_of(node, needs_id=False)
+        if not h:
+            return "none"
+        try:
+            os.startfile(h["link"])
+        except OSError as e:
+            return "error: " + (str(e).strip()[:200] or "Windows couldn't open the link")
+        return "ok"
+
+
 # Each platform with backends: its name for people, and its backends in the order they're tried.
 PLATFORMS = {
     "darwin": ("macOS", lambda: [HostMac(), GhosttyMac(), TerminalMac()]),
+    "win32": ("Windows", lambda: [HostWin()]),
 }
 
 
@@ -354,14 +421,42 @@ BACKENDS = backends_for(sys.platform)
 
 # ---------- the action ----------
 
+def terminals(backends):
+    """The backends that bring a terminal window forward (not an app's)."""
+    return [b for b in backends if not b.opens]
+
+
 def unavailable():
-    names = " and ".join(name for name, _ in PLATFORMS.values())
+    names = " and ".join(name for name, make in PLATFORMS.values() if terminals(make()))
     return False, "Not available", f"Bringing a session's window to the front works only on {names} for now."
 
 
-def unavailable_reason():
+def no_terminals(backends):
+    """The answer where the map can open an app but bring no terminal forward (Windows)."""
+    os_name = backends[0].os_name
+    return False, "Not available", (f"The map can't bring {os_name} terminals forward yet: switch to the terminal "
+                                    "yourself. It can open a session in the Claude app.")
+
+
+def unavailable_reason(backends=None):
     """Why Show in terminal can't work on this machine, for the map to show up front; None when it can."""
-    return None if BACKENDS else unavailable()[2]
+    backends = BACKENDS if backends is None else backends
+    if not backends:
+        return unavailable()[2]
+    return None if terminals(backends) else no_terminals(backends)[2]
+
+
+def app_unavailable_reason(backends=None):
+    """Why opening a session in its desktop app can't work on this machine; None when it can."""
+    backends = BACKENDS if backends is None else backends
+    return None if any(b.opens for b in backends) else unavailable()[2]
+
+
+def app_by_link(backends=None):
+    """True where the map opens an app by its Claude app link alone, with no bundle id (Windows)."""
+    backends = BACKENDS if backends is None else backends
+    opening = [b for b in backends if b.opens]
+    return bool(opening) and not any(b.needs_id for b in opening)
 
 
 def denied(backends):
@@ -384,9 +479,16 @@ def focus_terminal(node, backends=None):
     hosted = focus_host(node, backends)
     if hosted:
         return hosted
+    if not terminals(backends):
+        return no_terminals(backends)
     names = attached_tmux_sessions(node)
     if not names:
         return focus_outside_tmux(node, backends)
+    return focus_tmux_sessions(names, backends)
+
+
+def focus_tmux_sessions(names, backends):
+    """Bring forward a terminal showing the first of these attached tmux sessions that one shows."""
     refused, errors = [], []
     for name in names:
         tmux = TmuxSession(name)
@@ -416,14 +518,14 @@ def focus_host(node, backends):
             r = b.focus_session(node)
             app = b.label_for(node)
             if r == "ok":
-                h = host_of(node)
+                h = host_of(node, b.needs_id)
                 on = h and h["link"] and h.get("link_opens") == "session"
                 return (True, f"Shown in {app}", f"Brought {app} to the front on {label}.") if on \
                     else (True, f"Opened {app}", f"Brought {app} to the front.")
             if r == "denied":
                 return denied([b])
             if r.startswith("error:"):
-                return False, f"{app} didn't open", f"macOS couldn't open {app}: {r[6:].strip()}"
+                return False, f"{app} didn't open", f"{b.os_name} couldn't open {app}: {r[6:].strip()}"
     return None
 
 
@@ -455,3 +557,176 @@ def focus_outside_tmux(node, backends):
             if node.get("provider") == "codex" else "")
     return False, "No window found", (f"No {apps} split is titled with {label}. Outside tmux the map finds a session only "
                                       f"in {apps}, by its title.{hint}")
+
+
+# ---------- one surface ----------
+# kaiusap lists each live process running a Claude session as a surface (SPEC §6.11): the Claude desktop app's
+# ("app"), a terminal's ("terminal", maybe in a tmux pane), or one in the background. The page names the one
+# clicked by its pid and start time; the server finds it in a row it has just re-read, never in what the page sent.
+
+def surface_ref(v):
+    """The page's surface as (pid, process_started_at); None when it sent none (the old way), and False when what
+    it sent can't name a process, which then matches none."""
+    if not isinstance(v, dict):
+        return None
+    pid, at = v.get("pid"), v.get("process_started_at")
+    if type(pid) is not int or pid <= 0 or not (at is None or (isinstance(at, str) and len(at) <= 40)):
+        return False
+    return pid, at
+
+
+def find_surface(node, ref):
+    """The node's surface with the same pid and start time, or None. A pid alone could be a later process."""
+    pid, at = ref
+    return next((s for s in node.get("surfaces") or [] if isinstance(s, dict)
+                 and type(s.get("pid")) is int and s["pid"] == pid and s.get("process_started_at") == at), None)
+
+
+# A macOS app's outermost bundle in a program's path: "Visual Studio Code" for one of its helpers.
+APP_BUNDLE = re.compile(r"^.*?/([^/]+)\.app/")
+
+
+def terminal_app(pid):
+    """The name of the app whose process the terminal process `pid` runs under ("Terminal", "Ghostty", "iTerm"),
+    from one `ps` read of every process's parent and program; None when no app is found above it. The process
+    itself is skipped: Claude's own binary can sit in a bundle of its own."""
+    p = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=5)
+    if p.returncode != 0:
+        return None
+    rows = {}
+    for line in p.stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            rows[int(parts[0])] = (int(parts[1]), parts[2])
+    current = rows.get(pid, (None,))[0]
+    for _ in range(64):
+        if current is None or current <= 1 or current not in rows:
+            return None
+        parent, program = rows[current]
+        m = APP_BUNDLE.match(program)
+        if m:
+            return m.group(1)
+        current = parent
+    return None
+
+
+GONE = (False, "No longer open there", "That process has ended or restarted since the map last updated. "
+        "The map shows where it's open now in a moment; try again from there.")
+
+
+def focus_surface(node, surface, backends=None):
+    """Bring forward the one surface the page picked, as (pid, process_started_at), from the node's surfaces as
+    kaiusap gives them now. Returns (ok, short, message, reason): reason is "surface_gone" when that process is
+    no longer among them, else None. A node whose surfaces kaiusap can't tell now goes the old way."""
+    backends = BACKENDS if backends is None else backends
+    if node.get("surfaces") is None:
+        return (*focus_terminal(node, backends), None)
+    s = find_surface(node, surface) if surface else None
+    if not s:
+        return (*GONE, "surface_gone")
+    return (*surface_answer(node, s, backends), None)
+
+
+def detached_pane(s):
+    """True when a tmux surface's pane is known to have no client attached (kaiusap's attached false). Unknown
+    (null) is not detached: it goes the usual way."""
+    pane = s.get("tmux_pane")
+    return s.get("kind") == "terminal" and isinstance(pane, dict) and pane.get("attached") is False
+
+
+def surface_answer(node, s, backends):
+    label = node.get("name") or node.get("session_id") or "this session"
+    kind = s.get("kind")
+    if kind == "background":
+        return False, "In the background", ("Running in the background: there's no window to bring forward. "
+                                            "Its command attaches to it in a terminal.")
+    if detached_pane(s):
+        # No terminal shows it, so there's nothing to raise on any machine: its attach line is the way back.
+        return False, "Not attached", (f"tmux session {s['tmux_pane'].get('tmux_session')} isn't attached to any terminal, "
+                                       "so there's no window to bring forward. Copy its attach line to open it in a terminal.")
+    if not backends:
+        return unavailable()
+    if kind == "app":
+        hosted = focus_host({**node, "hosts": [s.get("host")]}, backends)
+        return hosted or (False, "No window found", f"The map can't open the app running {label}.")
+    if kind != "terminal":
+        return False, "No window found", f"The map doesn't know how to bring forward {label} there."
+    if not terminals(backends):
+        return no_terminals(backends)
+    pane = s.get("tmux_pane")
+    if isinstance(pane, dict):
+        name = pane.get("tmux_session")
+        if not (isinstance(name, str) and TMUX_NAME.match(name)):
+            return False, "No window found", f"The map can't use tmux session name {name!r}."
+        if not pane.get("attached"):
+            return False, "Not attached", f"No terminal is attached to tmux session {name}. Its command attaches to it."
+        return focus_tmux_sessions([name], backends)
+    return focus_terminal_app(node, s, backends, label)
+
+
+def focus_terminal_app(node, s, backends, label):
+    """A terminal surface outside tmux: the terminal app found above its process, then its tab by tty (Terminal)
+    or its split by title (Ghostty)."""
+    app = terminal_app(s["pid"])
+    if not app:
+        return False, "No window found", f"The map couldn't tell which terminal app runs {label}."
+    b = next((b for b in backends if b.bundle == app), None)
+    if not b:
+        return False, "Not supported", f"{label} is open in {app}, which the map can't bring forward. Switch to {app} yourself."
+    if not b.available():
+        return False, "No window found", f"{label} is open in {b.label}, but {b.label} isn't running."
+    tty = s.get("tty")
+    r = b.focus_tty(tty) if isinstance(tty, str) and TTY.match(tty) else None
+    where = f"tab is on {tty}"
+    if r is None:
+        if not b.titles:
+            return False, "No window found", f"The map can find {label}'s {b.label} window only by its tty, which kaiusap didn't give."
+        r, where = b.focus_titled(node), f"split is titled with {label}"
+    if r == "ok":
+        return True, f"Shown in {b.label}", f"Brought {b.label}'s {label} to the front."
+    if r == "denied":
+        return denied([b])
+    if r == "several":
+        return False, "Several windows", f"More than one {b.label} split is titled {label}, so the map won't guess which."
+    if r.startswith("error:"):
+        return failed(b, r)
+    return False, "No window found", f"No {b.label} {where}."
+
+
+# ---------- the app a session nothing has open in ----------
+# kaiusap's open_in_app: for a Claude session no process runs (surfaces []), the Claude desktop app, when it started
+# the session at least once, with the link that reopens it there. Read from the row re-read at click time: the
+# session may have been opened somewhere since the map last updated, and then no second process is started.
+
+GONE_APP = "open_in_app_gone"
+
+
+def focus_open_in_app(node, backends=None):
+    """Open the session in the app kaiusap's open_in_app names, through its link. Returns (ok, short, message,
+    reason): reason is "open_in_app_gone" when the row no longer offers it (opened meanwhile, kaiusap can't tell
+    now, or it isn't offered at all), else None."""
+    backends = BACKENDS if backends is None else backends
+    label = node.get("name") or node.get("session_id") or "this session"
+    surfaces, h = node.get("surfaces"), node.get("open_in_app")
+    if isinstance(surfaces, list) and surfaces:
+        return False, "Open already", (f"{label} has been opened since the map last updated, so the map won't open it a "
+                                       "second time. The map shows where it's open in a moment; go there instead."), GONE_APP
+    if surfaces != [] or not isinstance(h, dict):
+        why = ("kaiusap can't tell now whether it's open somewhere, so the map won't open it a second time."
+               if surfaces is None else f"kaiusap no longer offers to open {label} in an app.")
+        return False, "Not offered", why, GONE_APP
+    app = h.get("name") if isinstance(h.get("name"), str) and h["name"].strip() else "the app"
+    if not (safe_link(h.get("link")) and h.get("link_opens") == "session"):
+        return False, "No link", f"kaiusap gives no link that opens {label} in {app}, so the map won't open it.", None
+    if not backends:
+        return (*unavailable(), None)
+    # Nothing runs the session, so there's no pop-out window to raise: the link alone.
+    opened = focus_host({**node, "hosts": [{**h, "pid": None}]}, backends)
+    if not opened:
+        if app_by_link(backends):
+            return False, "Can't open", (f"The map opens {app} here only through its claude:// link to a session, "
+                                         f"and kaiusap gives another kind of link for {label}."), None
+        return False, "Can't open", f"The map can't open {app}: kaiusap gives no app id it can open it by.", None
+    if opened[0]:
+        return True, f"Opened in {app}", f"Opened {label} in {app}.", None
+    return (*opened, None)

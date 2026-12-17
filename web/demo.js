@@ -28,12 +28,16 @@ window.kaiusapDemo = () => {
   // The processes running some of the sessions, in the shape of kaiusap's `surfaces`, started `h` hours before the page
   // opened; the rest have none listed, as with an older kaiusap. Each surface's tmux_pane and host are its own: an app
   // still running a session last started in a terminal gives an app surface while the row's hosts is empty (trade-claude).
+  // relay's tmux session has a terminal attached, so the map offers its button and not its attach line; atlas-impl's
+  // has none, so the map offers only its attach line.
   const pane = { tmux_session: "relay", attached: true, trusted: true };
+  const implPane = { tmux_session: "atlas-impl", attached: false, trusted: true };
   const claudeApp = { kind: "app", app_id: "com.anthropic.claudefordesktop", name: "Claude", link: null, link_opens: null };
   const dnsId = "7c1e4b9a-52d3-4f60-8a1e-3b9d2c6f0e47";
   const surfaces = {
     "atlas-cld": [{ kind: "terminal", pid: 41207, h: 29, tty: "/dev/ttys003" }],
-    "relay-cld": [{ kind: "terminal", pid: 38114, h: 70, tty: "/dev/ttys001", tmux_pane: pane, command: "tmux attach -t relay" }],
+    "atlas-cld-impl": [{ kind: "terminal", pid: 39542, h: 25, tty: "/dev/ttys005", tmux_pane: implPane, command: "tmux -L default attach -t '=atlas-impl'" }],
+    "relay-cld": [{ kind: "terminal", pid: 38114, h: 70, tty: "/dev/ttys001", tmux_pane: pane, command: "tmux -L default attach -t '=relay'" }],
     "shop-cld-fe": [{ kind: "terminal", pid: 52990, h: 0.5, tty: "/dev/ttys007" }, { kind: "app", pid: 51873, h: 2.5, host: claudeApp }],
     "dns-cld": [{ kind: "background", pid: 30455, h: 200, command: `claude attach ${dnsId}` }],
     "trade-claude": [{ kind: "app", pid: 60218, h: 7, host: claudeApp }, { kind: "terminal", pid: 61733, h: 1, tty: "/dev/ttys009" }],
@@ -44,10 +48,16 @@ window.kaiusapDemo = () => {
     if (!list) continue;
     n.surfaces = list.map(({ h, ...s }) => ({ tty: null, tmux_pane: null, host: null, command: null, ...s, process_started_at: stamp(h) }));
     if (n.id === "relay-cld") n.tmux_panes = [pane];
+    if (n.id === "atlas-cld-impl") Object.assign(n, { state: "detached", tmux_panes: [implPane] });
     if (n.id === "shop-cld-fe") n.hosts = [claudeApp];
     if (n.id === "trade-claude") n.hosts = [];
     if (n.id === "dns-cld") n.session_id = dnsId;
   }
+  // A session nothing has open, which the Claude desktop app started once: kaiusap lists no surfaces ([], not null),
+  // gives the resume line, and offers the app too, with its link back to the session (pid null: nothing runs it).
+  const qa = nodes.find(n => n.id === "shop-cld-qa"), qaId = "3f8a1d27-6b4e-4c09-9e5a-71d2b0c4e8f6";
+  Object.assign(qa, { session_id: qaId, where: "not_running", surfaces: [], command: `cd ${projects.shop} && claude --resume ${qaId}`, note: "Open in the Claude desktop app",
+    open_in_app: { ...claudeApp, link: `claude://code/continue?session=local_9b2e6f14&source=desktop_action`, link_opens: "session" } });
   const links = [
     { source: "atlas-cld", target: "relay-cld", count: 6, last: 4, open: null },
     { source: "relay-cld", target: "atlas-cld-impl", count: 9, last: 1460, open: null },
