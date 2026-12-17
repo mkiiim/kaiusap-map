@@ -577,6 +577,10 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 
 /* map marks */
 .hull { fill: var(--color-surface-sunken); stroke: var(--color-border); stroke-width: 1; }
+/* With Water, the islands are 75% opaque, so the water under them shows faintly: the moons go round on the islands,
+   and their wakes would otherwise show only where they reach the open sea (the owner's choice, 2026-12-17). Off and
+   Rings keep them solid. */
+[data-waves="water"] .hull { fill-opacity: 0.75; }
 .hull-label { font-family: var(--font-mono); font-size: 11px; fill: var(--color-text-dim); letter-spacing: 0.06em; text-transform: uppercase; }
 .link { stroke: var(--color-text-dim); stroke-linecap: round; cursor: pointer; }
 .link.recent { stroke: var(--color-primary); } /* mail in the last 60 min */

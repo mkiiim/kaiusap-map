@@ -237,7 +237,7 @@ Colour is the harness. Logo is the model provider.
 
 ## Settings file
 
-The map reads its settings from `~/.config/kaiusap-map/settings.toml` (or `$XDG_CONFIG_HOME/kaiusap-map/settings.toml`). If there's none when the map starts, it creates one with its built-in values, for you to edit. Today it holds only the tuning of the ocean waves visualizer (**Waves** in the menu).
+The map reads its settings from `~/.config/kaiusap-map/settings.toml` (or `$XDG_CONFIG_HOME/kaiusap-map/settings.toml`). If there's none when the map starts, it creates one listing its built-in values, commented out. To change a value, remove the `#` in front of it and of its table's header. Values left commented out follow the map's built-in ones, which can change in an update. A file an older map created that you never edited is replaced the same way. Today it holds only the tuning of the ocean waves visualizer (**Waves** in the menu).
 
 ```toml
 [waves]

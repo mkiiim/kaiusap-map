@@ -181,7 +181,7 @@ class SettingsFile(unittest.TestCase):
     def test_created_when_missing(self):
         with redirect_stderr(StringIO()):
             made = km.create_settings()
-        self.assertEqual(made, self.file)
+        self.assertEqual(made, (self.file, "created"))
         text = self.file.read_text()
         self.assertTrue(text.startswith("# kaiusap-map settings."))
         s, err = self.read()
@@ -191,6 +191,48 @@ class SettingsFile(unittest.TestCase):
                 self.assertEqual(s["waves"][look][theme], km.WAVE_DEFAULTS[look][theme])
         self.assertEqual(err, "")
         self.assertEqual([p.name for p in self.file.parent.iterdir()], ["settings.toml"])  # no temporary file left
+
+    def test_starter_sets_only_tuning(self):
+        # Every wave value is commented out, so the built-in values still reach the file's owner when they change.
+        with redirect_stderr(StringIO()):
+            km.create_settings()
+        with open(self.file, "rb") as f:
+            self.assertEqual(tomllib.load(f), {"waves": {"tuning": False}})
+        text = self.file.read_text()
+        self.assertIn("# [waves.water.dark]\n", text)
+        self.assertIn(f"# fade = {km.WAVE_DEFAULTS['water']['dark']['fade']}\n", text)
+
+    def test_starter_uncommented_reads_back(self):
+        # Removing every # from the tables gives the built-in values.
+        with redirect_stderr(StringIO()):
+            km.create_settings()
+        lines = self.file.read_text().split("\n")
+        start = lines.index("tuning = false")
+        self.write("\n".join(lines[:start + 1] + [l.removeprefix("# ") for l in lines[start + 1:]]))
+        s, err = self.read()
+        self.assertEqual({k: v for k, v in s["waves"].items() if k != "tuning"}, km.WAVE_DEFAULTS)
+        self.assertEqual(err, "")
+
+    def test_old_starter_updated(self):
+        # A file an older map wrote and nobody edited: replaced, so it no longer pins the old values.
+        old = km.SETTINGS_HEADER + km.toml_dumps(km.OLD_STARTER)
+        self.write(old)
+        with redirect_stderr(StringIO()):
+            self.assertEqual(km.create_settings(), (self.file, "updated"))
+        s, err = self.read()
+        self.assertEqual(s["waves"]["water"]["dark"], km.WAVE_DEFAULTS["water"]["dark"])
+        self.assertIn("commented out", self.file.read_text())
+
+    def test_edited_old_starter_left_alone(self):
+        edited = km.toml_dumps(km.OLD_STARTER).replace("fade = 150\n", "fade = 160\n", 1)
+        self.write(edited)
+        self.assertIsNone(km.create_settings())
+        self.assertEqual(self.file.read_text(), edited)
+
+    def test_unreadable_file_left_alone(self):
+        self.write("this isn't toml [")
+        self.assertIsNone(km.create_settings())
+        self.assertEqual(self.file.read_text(), "this isn't toml [")
 
     def test_existing_file_left_alone(self):
         self.write("[waves]\ntuning = true\n")
