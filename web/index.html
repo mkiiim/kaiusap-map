@@ -535,15 +535,19 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
    (.head-main), so a command doesn't make the head taller; a session with none has no second column. The panel
    is a size container so this follows the panel's width, which the sizer and the window change independently: a
    panel narrower than 324px (the default is 340; a 360px phone gives 328) stacks them, the command lines under the
-   buttons as before. The title column takes up to 62%, enough for most names on one line; the commands wrap, whole,
-   in what's left. */
+   buttons as before. The title column takes up to 62%, enough for most names on one line; the commands take what's
+   left. Beside the title the column is no taller than the title, status and buttons: contain: size takes it out of
+   the row's height, it stretches to the row and its lines sit at the bottom, level with the buttons' bottom edge,
+   and a command too long for it is clamped to whole lines ending in "…" (clampCmds in map.js fits the count to the
+   space, up to the title's top); the copy button takes the clamped box's height. Stacked, each wraps in full. */
 #panel { container: panel / inline-size; }
 #panel .head-main, #panel .head-back { min-width: 0; }
 #panel .head-back { display: flex; flex-direction: column; gap: 6px; margin-top: -2px; } /* stacked: 8px under the buttons */
 @container panel (width >= 324px) {
   #panel .session-head:has(> .head-back) { display: grid; grid-template-columns: fit-content(62%) minmax(0, 1fr); column-gap: 12px; }
   #panel .head-main { align-self: start; }
-  #panel .head-back { align-self: end; margin-top: 0; } /* beside the buttons, below the title */
+  #panel .session-head:has(> .head-back) > .head-back { align-self: stretch; justify-content: flex-end; margin-top: 0; contain: size; }
+  #panel .head-back .cmd code { display: -webkit-box; -webkit-box-orient: vertical; overflow: clip; overflow-clip-margin: content-box; } /* clipped at the text: no part-line in the padding */
 }
 /* A rule between blocks, except where two pieces belong together: the title and its status row,
    the back link and the title, and a list's heading row and the list. */

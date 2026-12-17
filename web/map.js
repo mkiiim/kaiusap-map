@@ -2384,8 +2384,9 @@ function sessionPanel(d) {
   const tipOn = back.cmd ? "cmd" : app ? "app" : fwd ? "fwd" : open ? "open" : "", more = t => extra ? `${t} ${extra}` : t;
   // The command lines (kaiusap's command, or each detached tmux surface's attach line) go in a column of their own,
   // beside the title, status and buttons, so a session with a command is no taller than one without; on a narrow
-  // panel the column drops below them (index.html). Each line wraps in full, and its copy button copies all of it.
-  const cmds = (open ? attachLines(open) : "") + (back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="${esc(extra ? `Copy. ${extra}` : "Copy")}">${COPY_ICON}</button></div>` : "");
+  // panel the column drops below them (index.html). Beside them, a line too long for the column trails off with "…"
+  // (clampCmds); stacked, it wraps in full. Either way it shows whole on hover, and its copy button copies all of it.
+  const cmds = (open ? attachLines(open) : "") + (back.cmd ? `<div class="cmd"><code title="${esc(back.cmd)}">${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="${esc(extra ? `Copy. ${extra}` : "Copy")}">${COPY_ICON}</button></div>` : "");
   // A redraw replaces the chevrons; one that had focus gets it back.
   const had = panel.contains(document.activeElement) ? document.activeElement : null;
   const refocus = had?.matches("[data-moons]") ? "[data-moons]" : had?.dataset.moonKids ? `[data-moon-kids="${CSS.escape(had.dataset.moonKids)}"]` : null;
@@ -2475,7 +2476,42 @@ function sessionPanel(d) {
     focusMsg.set(d.id, { ok: false, short: "Not available", message: off });
     select(selected);
   }));
+  clampCmds();
 }
+// Beside the title, the command column (.head-back) ends at the bottom of the button row and may reach up to the
+// title's top, no further: index.html takes it out of the row's height, and this fits the lines to that space.
+// Each command gets as many whole lines as it needs while they fit; when they don't, a short command keeps its own
+// and the rest share what's left evenly, at least one line each, each clamped one ending in "…".
+// Stacked (a narrow panel) nothing is clamped. Run on each redraw and whenever the panel changes size.
+function clampCmds() {
+  const back = panel.querySelector(".session-head > .head-back"), codes = back ? [...back.querySelectorAll(".cmd code")] : [];
+  if (!codes.length) return;
+  codes.forEach(c => c.style.webkitLineClamp = "");
+  if (getComputedStyle(back.parentElement).display !== "grid") return;
+  // The line height is measured, as one clamped line, since it's "normal" in the CSS; padding and border are a box's own.
+  const cs = getComputedStyle(codes[0]), pv = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const pad = pv + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth), gap = parseFloat(getComputedStyle(back).rowGap) || 0;
+  const need = codes.map(c => c.scrollHeight - pv);
+  codes[0].style.webkitLineClamp = "1";
+  const lh = codes[0].clientHeight - pv;
+  codes[0].style.webkitLineClamp = "";
+  if (!(lh > 0)) return;
+  need.forEach((h, i) => need[i] = Math.max(1, Math.round(h / lh)));
+  const top = back.parentElement.querySelector("h2")?.getBoundingClientRect().top ?? back.getBoundingClientRect().top;
+  let left = Math.floor((back.getBoundingClientRect().bottom - top - gap * (codes.length - 1) - pad * codes.length) / lh);
+  // Shortest first: each takes what it needs while that's within an even share of what's left; from the first that
+  // isn't, the rest are all clamped to that same share, so the clamped boxes match.
+  const give = new Array(codes.length);
+  let share = 0;
+  need.map((n, i) => i).sort((a, b) => need[a] - need[b]).forEach((i, k, all) => {
+    share ||= need[i] > Math.floor(left / (all.length - k)) ? Math.max(1, Math.floor(left / (all.length - k))) : 0;
+    give[i] = share || need[i];
+    left -= give[i];
+  });
+  codes.forEach((c, i) => { if (give[i] < need[i]) c.style.webkitLineClamp = String(give[i]); });
+}
+new ResizeObserver(() => clampCmds()).observe(panel);
+document.fonts?.ready.then(() => clampCmds());
 // Every surface running the session, oldest first, each a button to it, with no label above them: the buttons say
 // where. One in the background copies its command, or, with none, is shown but isn't a button. One in a detached tmux
 // session is shown but isn't a button: its attach line is in the command column beside the row. The result of a
@@ -2506,7 +2542,7 @@ function inAppButton(a, extra = "") {
 // map doesn't also offer a second way in. Detached (false) and unknown (null) keep the line.
 function attachLines(open) {
   const cmds = [...new Set(open.filter(s => s.tmux_pane && s.command && s.tmux_pane.attached !== true).map(s => s.command))];
-  return cmds.map(c => `<div class="cmd"><code>${esc(c)}</code><button type="button" class="icon" data-copy="${esc(c)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>`).join("");
+  return cmds.map(c => `<div class="cmd"><code title="${esc(c)}">${esc(c)}</code><button type="button" class="icon" data-copy="${esc(c)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>`).join("");
 }
 // One word per state, so every pill in a thread list is the same width; the full state is on hover.
 function msgPill(m) {
