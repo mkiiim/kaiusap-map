@@ -48,6 +48,11 @@ window.kaiusapDemo = () => {
     if (n.id === "trade-claude") n.hosts = [];
     if (n.id === "dns-cld") n.session_id = dnsId;
   }
+  // A session nothing has open, which the Claude desktop app started once: kaiusap lists no surfaces ([], not null),
+  // gives the resume line, and offers the app too, with its link back to the session (pid null: nothing runs it).
+  const qa = nodes.find(n => n.id === "shop-cld-qa"), qaId = "3f8a1d27-6b4e-4c09-9e5a-71d2b0c4e8f6";
+  Object.assign(qa, { session_id: qaId, where: "not_running", surfaces: [], command: `cd ${projects.shop} && claude --resume ${qaId}`, note: "Open in the Claude desktop app",
+    open_in_app: { ...claudeApp, link: `claude://code/continue?session=local_9b2e6f14&source=desktop_action`, link_opens: "session" } });
   const links = [
     { source: "atlas-cld", target: "relay-cld", count: 6, last: 4, open: null },
     { source: "relay-cld", target: "atlas-cld-impl", count: 9, last: 1460, open: null },

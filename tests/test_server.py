@@ -533,9 +533,9 @@ class Merge(unittest.TestCase):
             {"kind": "background", "pid": None, "process_started_at": None, "tty": None, "tmux_pane": None, "host": None,
              "command": "claude attach 0f3c9a2e"},
         ]
-        n = self.surfaces_of(surfaces=surfaces, tmux_panes=[pane], hosts=[host], open_in_app={"link": "claude://x"})
+        n = self.surfaces_of(surfaces=surfaces, tmux_panes=[pane], hosts=[host], open_in_app={**host, "pid": None})
         self.assertEqual(n["surfaces"], surfaces)
-        self.assertEqual(n["open_in_app"], {"link": "claude://x"})
+        self.assertIsNone(n["open_in_app"])  # open somewhere: never offered, whatever the row says
 
     def test_pane_and_host_are_the_surfaces_own(self):
         """Not looked up in the row's tmux_panes and hosts: an app still running a session last started in a terminal
@@ -567,6 +567,39 @@ class Merge(unittest.TestCase):
         self.assertEqual(self.surfaces_of(surfaces=bad + [good])["surfaces"], [good])
         self.assertEqual(self.surfaces_of(surfaces=bad)["surfaces"], [])
         self.assertIsNone(self.surfaces_of(open_in_app="claude://x")["open_in_app"])
+
+
+    OPEN_IN_APP = {"kind": "app", "app": "claude-desktop", "name": "Claude", "version": "5.11492.5",
+                   "app_id": "com.anthropic.claudefordesktop", "path": None, "pid": None, "session_id": "local_0f3c9a2e",
+                   "link": "claude://code/continue?session=local_0f3c9a2e&source=desktop_action", "link_opens": "session",
+                   "window": None, "archived": None}
+
+    def test_open_in_app_beside_no_surfaces(self):
+        """Nothing has the session open: the app kaiusap offers, in a hosts entry's shape, with the resume line too."""
+        n = self.surfaces_of(surfaces=[], command="claude --resume s2", open_in_app=self.OPEN_IN_APP)
+        self.assertEqual(n["open_in_app"], {k: self.OPEN_IN_APP[k] for k in ("kind", "app_id", "name", "link", "link_opens")})
+        self.assertEqual(n["command"], "claude --resume s2")
+
+    def test_open_in_app_with_no_link_is_kept(self):
+        """A session id that isn't a UUID gives no link: kept, and the page doesn't offer it."""
+        n = self.surfaces_of(surfaces=[], open_in_app={**self.OPEN_IN_APP, "link": None, "link_opens": None})
+        self.assertEqual((n["open_in_app"]["link"], n["open_in_app"]["link_opens"]), (None, None))
+
+    def test_open_in_app_only_beside_no_surfaces(self):
+        """A surface open, or kaiusap unable to tell (null, absent), and the row's open_in_app is dropped."""
+        terminal = {"kind": "terminal", "pid": 1, "process_started_at": None, "tty": None, "tmux_pane": None, "host": None,
+                    "command": None}
+        for more in ({"surfaces": [terminal]}, {"surfaces": None}, {}):
+            with self.subTest(more=more):
+                self.assertIsNone(self.surfaces_of(open_in_app=self.OPEN_IN_APP, **more)["open_in_app"])
+
+    def test_malformed_open_in_app_dropped(self):
+        h = self.OPEN_IN_APP
+        for bad in (True, "claude://x", [h], {**h, "kind": "web"}, {**h, "kind": None}, {**h, "name": 5}, {**h, "app_id": ""},
+                    {**h, "link": ["claude://x"]}, {**h, "link": "x" * 2049}, {**h, "link_opens": 1}, {**h, "pid": "1"},
+                    {**h, "pid": True}, {**h, "pid": -1}):
+            with self.subTest(bad=bad):
+                self.assertIsNone(self.surfaces_of(surfaces=[], open_in_app=bad)["open_in_app"])
 
 
 class LayoutStore(unittest.TestCase):

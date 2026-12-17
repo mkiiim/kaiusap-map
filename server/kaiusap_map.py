@@ -13,7 +13,9 @@ Three actions besides reading. POST /api/focus brings a session's terminal
 window to the front (focus.py: Ghostty or Terminal.app, on macOS), for a
 session kaiusap reports in an attached tmux session, or outside tmux in a
 titled Ghostty split; given one of the session's surfaces, to that one (its
-tmux session, its Terminal tab or Ghostty split, or its app). It never touches
+tmux session, its Terminal tab or Ghostty split, or its app); asked for the
+app a session nothing has open in can be reopened in, to that app, on the
+session (kaiusap's open_in_app). It never touches
 kaiusap, and changes nothing in tmux: it only lists clients. POST /api/layout saves where the map's sessions sit
 and which are pinned, one layout for desktops and one for phones, in
 layouts.json in the server's state folder; pin changes go on to the other
@@ -260,8 +262,8 @@ def merge(who, sessions):
             # The processes running the session; None (an older kaiusap, Codex, or kaiusap can't tell) keeps
             # the map as it was, so null and [] stay apart.
             "surfaces": clean_surfaces(s),
-            # Passed through for the page; what it means is the page's business (not used yet).
-            "open_in_app": s.get("open_in_app") if isinstance(s.get("open_in_app"), (dict, bool)) else None,
+            # The app to reopen a session nothing has open in: only beside surfaces [], as kaiusap gives it.
+            "open_in_app": clean_open_in_app(s),
         })
         if not n.get("name"):
             n["name"] = s.get("name")
@@ -310,6 +312,16 @@ def clean_host(h):
     if not (isinstance(h, dict) and h.get("kind") == "app" and all(_text(h.get(k), 2048 if k == "link" else 200) for k in keys)):
         return False
     return {"kind": "app", **{k: h.get(k) for k in keys}}
+
+
+def clean_open_in_app(row):
+    """The row's `open_in_app`, the app a session nothing has open in can be reopened in, in the shape of a hosts
+    entry, or None. kaiusap sets it only while `surfaces` is []: with a surface open, or kaiusap unable to tell,
+    the map never offers it, whatever the row says. Its pid is null (nothing runs the session); its link may be."""
+    h = row.get("open_in_app")
+    if not isinstance(h, dict) or row.get("surfaces") != [] or not (h.get("pid") is None or (type(h["pid"]) is int and h["pid"] > 0)):
+        return None
+    return clean_host(h) or None
 
 
 def clean_surfaces(row):
@@ -925,6 +937,8 @@ def make_handler(hub, port, names=()):
                 node_id = str(req.get("id", ""))
                 # The surface the page picked, if any: found again in the re-read row, never taken as sent.
                 surface = focus.surface_ref(req.get("surface"))
+                # Or the app to reopen a session nothing has open in, from the re-read row's open_in_app.
+                in_app = req.get("open_in_app") is True
             except (ValueError, json.JSONDecodeError, AttributeError):
                 return self.send_error(HTTPStatus.BAD_REQUEST)
             reason = None
@@ -940,6 +954,8 @@ def make_handler(hub, port, names=()):
                                   if node and s.get("session_key") == node.get("session_key")), None)
                     if not fresh:
                         ok, short, msg = False, "Session closed", "kaiusap doesn't report that session as open any more."
+                    elif in_app:
+                        ok, short, msg, reason = focus.focus_open_in_app(fresh)
                     elif surface is None:
                         ok, short, msg = focus.focus_terminal(fresh)
                     else:

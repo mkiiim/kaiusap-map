@@ -199,6 +199,78 @@ class Surface(unittest.TestCase):
         self.assertEqual(focus.focus_surface(node(surface(tty="/dev/ttys003")), (500, START), [])[:2], (False, "Not available"))
 
 
+class OpenInApp(unittest.TestCase):
+    """A session nothing has open, reopened in the app kaiusap's open_in_app names, from the row re-read at click time."""
+
+    HOST = {"kind": "app", "app": "claude-desktop", "name": "Claude", "app_id": CLAUDE, "path": None, "pid": None,
+            "session_id": "local_0f3c9a2e", "link": LINK, "link_opens": "session", "window": None, "archived": None}
+
+    def go(self, n, machine, bs=None):
+        with mock.patch.object(focus.subprocess, "run", machine):
+            return focus.focus_open_in_app(n, backends() if bs is None else bs)
+
+    def test_link_opened(self):
+        m = Machine()
+        n = node(open_in_app=self.HOST, command="claude --resume s1")
+        self.assertEqual(self.go(n, m), (True, "Opened in Claude", "Opened atlas in Claude.", None))
+        self.assertEqual(m.calls, [["open", "-b", CLAUDE, LINK]])
+
+    def test_no_popout_raised(self):
+        """Nothing runs the session, so no window of its own is looked for, even with a pid in the row."""
+        m = Machine()
+        self.assertTrue(self.go(node(open_in_app={**self.HOST, "pid": 900}), m)[0])
+        self.assertEqual(m.scripts(), [])
+
+    def test_resume_link(self):
+        """The link that resumes by Claude Code's session id, when the app's own id for it isn't known."""
+        link = "claude://resume?session=0f3c9a2e-1b2c-4d5e-8f90-0123456789ab"
+        m = Machine()
+        self.assertTrue(self.go(node(open_in_app={**self.HOST, "session_id": None, "link": link}), m)[0])
+        self.assertEqual(m.calls, [["open", "-b", CLAUDE, link]])
+
+    def test_opened_meanwhile(self):
+        """A surface has opened since the map last updated: no second process, and the page is told it's stale."""
+        m = Machine()
+        n = node(surface(tty="/dev/ttys003"), open_in_app=self.HOST)
+        ok, short, msg, reason = self.go(n, m)
+        self.assertEqual((ok, short, reason), (False, "Open already", "open_in_app_gone"))
+        self.assertEqual(m.calls, [])
+
+    def test_no_longer_offered(self):
+        m = Machine()
+        for n in (node(open_in_app=None), node(open_in_app=self.HOST, surfaces=None), node(open_in_app="claude://x")):
+            with self.subTest(n=n):
+                ok, short, msg, reason = self.go(n, m)
+                self.assertEqual((ok, short, reason), (False, "Not offered", "open_in_app_gone"))
+        self.assertEqual(m.calls, [])
+
+    def test_null_or_unsafe_link_is_not_opened(self):
+        """No link (a session id that isn't a UUID) or one the map won't hand over: the app isn't opened at all, since
+        it would only come forward, not on the session."""
+        m = Machine()
+        for h in ({**self.HOST, "link": None, "link_opens": None}, {**self.HOST, "link": "https://example.com/"},
+                  {**self.HOST, "link_opens": None}):
+            with self.subTest(h=h):
+                self.assertEqual(self.go(node(open_in_app=h), m)[:2], (False, "No link"))
+        self.assertEqual(m.calls, [])
+
+    def test_no_app_id(self):
+        m = Machine()
+        self.assertEqual(self.go(node(open_in_app={**self.HOST, "app_id": None}), m)[:2], (False, "Can't open"))
+        self.assertEqual(m.calls, [])
+
+    def test_open_fails(self):
+        def run(args, **kw):
+            return subprocess.CompletedProcess(args, 1, "", "LSOpenURLsWithRole() failed")
+        with mock.patch.object(focus.subprocess, "run", run):
+            ok, short, msg, reason = focus.focus_open_in_app(node(open_in_app=self.HOST), backends())
+        self.assertEqual((ok, short, reason), (False, "Claude didn't open", None))
+        self.assertIn("LSOpenURLsWithRole", msg)
+
+    def test_no_backends(self):
+        self.assertEqual(self.go(node(open_in_app=self.HOST), Machine(), [])[:2], (False, "Not available"))
+
+
 class FocusRequest(unittest.TestCase):
     """api/focus: with a surface, to that one, from the row re-read at click time; without one, as before."""
 
@@ -225,13 +297,15 @@ class FocusRequest(unittest.TestCase):
     def setUp(self):
         self.row = node(surface(tty="/dev/ttys003"))
         rows = {"sessions": [self.row]}
-        for target, value in ((km, "run_kaiusap"), (focus, "focus_terminal"), (focus, "focus_surface")):
+        for target, value in ((km, "run_kaiusap"), (focus, "focus_terminal"), (focus, "focus_surface"),
+                              (focus, "focus_open_in_app")):
             p = mock.patch.object(target, value)
             setattr(self, value, p.start())
             self.addCleanup(p.stop)
         self.run_kaiusap.return_value = rows
         self.focus_terminal.return_value = (True, "Shown in Terminal", "Brought it forward.")
         self.focus_surface.return_value = (False, "No longer open there", "Gone.", "surface_gone")
+        self.focus_open_in_app.return_value = (True, "Opened in Claude", "Opened atlas in Claude.", None)
 
     def test_no_surface_as_before(self):
         self.assertEqual(self.post({"id": "atlas"}), {"ok": True, "short": "Shown in Terminal", "message": "Brought it forward."})
@@ -243,6 +317,23 @@ class FocusRequest(unittest.TestCase):
                          {"ok": False, "short": "No longer open there", "message": "Gone.", "reason": "surface_gone"})
         self.focus_surface.assert_called_once_with(self.row, (500, START))
         self.focus_terminal.assert_not_called()
+
+    def test_open_in_app_from_the_fresh_row(self):
+        self.assertEqual(self.post({"id": "atlas", "open_in_app": True}),
+                         {"ok": True, "short": "Opened in Claude", "message": "Opened atlas in Claude."})
+        self.focus_open_in_app.assert_called_once_with(self.row)
+        self.focus_terminal.assert_not_called()
+        self.focus_surface.assert_not_called()
+
+    def test_open_in_app_stale(self):
+        self.focus_open_in_app.return_value = (False, "Open already", "Opened since.", "open_in_app_gone")
+        self.assertEqual(self.post({"id": "atlas", "open_in_app": True})["reason"], "open_in_app_gone")
+
+    def test_open_in_app_must_be_true(self):
+        """Anything but true is no such request: the session's way as before."""
+        self.post({"id": "atlas", "open_in_app": "yes"})
+        self.focus_open_in_app.assert_not_called()
+        self.focus_terminal.assert_called_once_with(self.row)
 
 
 if __name__ == "__main__":

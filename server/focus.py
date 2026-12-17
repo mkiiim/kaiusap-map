@@ -596,3 +596,39 @@ def focus_terminal_app(node, s, backends, label):
     if r.startswith("error:"):
         return failed(b, r)
     return False, "No window found", f"No {b.label} {where}."
+
+
+# ---------- the app a session nothing has open in ----------
+# kaiusap's open_in_app: for a Claude session no process runs (surfaces []), the Claude desktop app, when it started
+# the session at least once, with the link that reopens it there. Read from the row re-read at click time: the
+# session may have been opened somewhere since the map last updated, and then no second process is started.
+
+GONE_APP = "open_in_app_gone"
+
+
+def focus_open_in_app(node, backends=None):
+    """Open the session in the app kaiusap's open_in_app names, through its link. Returns (ok, short, message,
+    reason): reason is "open_in_app_gone" when the row no longer offers it (opened meanwhile, kaiusap can't tell
+    now, or it isn't offered at all), else None."""
+    backends = BACKENDS if backends is None else backends
+    label = node.get("name") or node.get("session_id") or "this session"
+    surfaces, h = node.get("surfaces"), node.get("open_in_app")
+    if isinstance(surfaces, list) and surfaces:
+        return False, "Open already", (f"{label} has been opened since the map last updated, so the map won't open it a "
+                                       "second time. The map shows where it's open in a moment; go there instead."), GONE_APP
+    if surfaces != [] or not isinstance(h, dict):
+        why = ("kaiusap can't tell now whether it's open somewhere, so the map won't open it a second time."
+               if surfaces is None else f"kaiusap no longer offers to open {label} in an app.")
+        return False, "Not offered", why, GONE_APP
+    app = h.get("name") if isinstance(h.get("name"), str) and h["name"].strip() else "the app"
+    if not (safe_link(h.get("link")) and h.get("link_opens") == "session"):
+        return False, "No link", f"kaiusap gives no link that opens {label} in {app}, so the map won't open it.", None
+    if not backends:
+        return (*unavailable(), None)
+    # Nothing runs the session, so there's no pop-out window to raise: the link alone.
+    opened = focus_host({**node, "hosts": [{**h, "pid": None}]}, backends)
+    if not opened:
+        return False, "Can't open", f"The map can't open {app}: kaiusap gives no app id it can open it by.", None
+    if opened[0]:
+        return True, f"Opened in {app}", f"Opened {label} in {app}.", None
+    return (*opened, None)

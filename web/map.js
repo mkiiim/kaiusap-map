@@ -2075,10 +2075,22 @@ const surfaceOf = el => { try { return el.dataset.surface ? JSON.parse(el.datase
 const newestSurface = list => list.filter(s => s.kind !== "background").at(-1) || null;
 // The way back when no surface has a window: the newest background surface's command, which attaches to it.
 const attachCmd = list => list.filter(s => s.kind === "background" && s.command).at(-1)?.command || null;
-async function requestFocus(id, surface = null) {
+// A session nothing has open (kaiusap's surfaces is []) that the Claude desktop app started at least once: kaiusap's
+// open_in_app, the app to reopen it in, beside the command line. Offered only with a link that lands on the session and
+// that the server will hand to the app (the same checks as hostOf); kaiusap gives none for a session id that isn't a
+// UUID. Never while a surface is open, or kaiusap can't tell (null): reopening it then could start a second process.
+function inApp(d) {
+  if (d.released || !Array.isArray(d.surfaces) || d.surfaces.length || !d.open_in_app || typeof d.open_in_app !== "object") return null;
+  const h = hostOf({ hosts: [d.open_in_app] });
+  if (!h || !h.link || h.link_opens !== "session") return null;
+  const raw = h.name || "its app", app = esc(raw);
+  return { app: raw, text: `Open in ${app}`, row: name => `Open ${name} in ${app}`, tip: name => `Reopen ${name} in ${app}`, off: noFocus };
+}
+async function requestFocus(id, surface = null, reopen = false) {
   let res;
   try {
-    const r = await fetch("api/focus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(surface ? { id, surface } : { id }) });
+    const body = reopen ? { id, open_in_app: true } : surface ? { id, surface } : { id };
+    const r = await fetch("api/focus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     res = r.ok ? await r.json()
       : r.status === 501 || r.status === 404 ? { ok: false, short: "Restart the server", message: "The map server is older than this page; restart it to use this." }
       : { ok: false, short: "Refused", message: `The map server refused (${r.status}).` };
@@ -2086,9 +2098,9 @@ async function requestFocus(id, surface = null) {
   res.short ||= res.ok ? "Shown" : "Failed";
   return res;
 }
-async function showTerminal(id, btn, surface = null) {
+async function showTerminal(id, btn, surface = null, reopen = false) {
   btn.disabled = true;
-  const res = await requestFocus(id, surface);
+  const res = await requestFocus(id, surface, reopen);
   focusMsg.set(id, res);
   if (selected?.type === "node" && selected.d.id === id) select(selected);
   else btn.disabled = false;
@@ -2116,6 +2128,11 @@ function rowAct(n) {
   if (!n || typeof n !== "object") return "";
   const name = esc(label(n)), open = surfacesOf(n);
   if (open) return surfaceRowAct(n, open, name);
+  // Nothing has it open: the app rather than the command, since it starts no process in a terminal.
+  const a = inApp(n);
+  if (a) return a.off
+    ? `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(a.off)}" aria-label="${a.row(name)}: unavailable. ${esc(a.off)}" title="${esc(a.off)}">${HOST_ICON_14}</button>`
+    : `<button type="button" class="icon row-act" data-rfocus="${esc(n.id)}" data-in-app="1" aria-label="${a.row(name)}" title="${a.tip(name)}">${HOST_ICON_14}</button>`;
   const fwd = bringForward(n);
   if (fwd && !fwd.off) return `<button type="button" class="icon row-act" data-rfocus="${esc(n.id)}" aria-label="${fwd.row(name)}" title="${fwd.tip(name)}">${fwd.icon14}</button>`;
   const back = getBack(n);
@@ -2170,7 +2187,7 @@ document.addEventListener("click", async e => {
   if (b.dataset.rcopy) navigator.clipboard?.writeText(b.dataset.rcopy).then(() => rowFlash(b, COPIED_ICON, "Copied"), () => rowFlash(b, null, "Couldn't copy"));
   else if (b.dataset.rwhy) toggleWhy(b);
   else if (b.dataset.rfocus && !b.dataset.flashing) {
-    const res = await requestFocus(b.dataset.rfocus, surfaceOf(b));
+    const res = await requestFocus(b.dataset.rfocus, surfaceOf(b), !!b.dataset.inApp);
     rowFlash(b, res.ok ? COPIED_ICON : CLEAR_ICON, res.message || res.short, !res.ok);
   }
 });
@@ -2183,7 +2200,8 @@ let ctxFrom = null, ctxTimer = 0;
 function openCtx(d, e) {
   clearTimeout(ctxTimer); ctxStatus.textContent = "";
   const name = esc(label(d)), fwd = bringForward(d), back = fwd && !fwd.off ? null : getBack(d), open = surfacesOf(d);
-  ctxEl.innerHTML = open ? surfaceItems(d, open) : !back
+  const a = !open && inApp(d);
+  ctxEl.innerHTML = open ? surfaceItems(d, open) : a ? inAppItems(d, a) : !back
     ? `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}">${fwd.icon14}<span class="ctx-text">${fwd.text}</span></button>`
     : fwd && !back.cmd
       ? `<button type="button" role="menuitem" aria-disabled="true">${fwd.icon14}<span class="ctx-text">${fwd.text}<small>${esc(fwd.off)}</small></span></button>`
@@ -2200,6 +2218,14 @@ function openCtx(d, e) {
   ctxEl.style.left = `${Math.max(8, Math.min(x + 2, innerWidth - w - 8))}px`;
   ctxEl.style.top = `${Math.max(8, Math.min(y + 2, innerHeight - h - 8))}px`;
   ctxEl.querySelector("button").focus({ preventScroll: true });
+}
+// Nothing has it open, and the app can reopen it: the app first, then the command, as in the panel.
+function inAppItems(d, a) {
+  const cmd = getBack(d).cmd;
+  return (a.off
+    ? `<button type="button" role="menuitem" aria-disabled="true">${HOST_ICON_14}<span class="ctx-text">${a.text}<small>${esc(a.off)}</small></span></button>`
+    : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-in-app="1">${HOST_ICON_14}<span class="ctx-text">${a.text}</span></button>`)
+    + (cmd ? `<button type="button" role="menuitem" data-ccopy="${esc(cmd)}" title="${esc(cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(cmd)}</code></span></button>` : "");
 }
 function surfaceItems(d, open) {
   const go = open.filter(s => surfaceLook(s).go), cmd = !go.length && attachCmd(open);
@@ -2230,8 +2256,8 @@ ctxEl.addEventListener("click", async e => {
   if (b.dataset.ccopy) navigator.clipboard?.writeText(b.dataset.ccopy).then(() => ctxFlash(b, COPIED_ICON, "Copied", true), () => ctxFlash(b, CLEAR_ICON, "Couldn't copy", false));
   else if (b.dataset.cfocus) {
     b.dataset.busy = "1";
-    const res = await requestFocus(b.dataset.cfocus, surfaceOf(b));
-    ctxFlash(b, res.ok ? COPIED_ICON : CLEAR_ICON, res.ok ? "Shown" : (res.message || res.short), res.ok);
+    const res = await requestFocus(b.dataset.cfocus, surfaceOf(b), !!b.dataset.inApp);
+    ctxFlash(b, res.ok ? COPIED_ICON : CLEAR_ICON, res.ok ? (b.dataset.inApp ? "Opened" : "Shown") : (res.message || res.short), res.ok);
   }
 });
 ctxEl.addEventListener("keydown", e => {
@@ -2252,12 +2278,13 @@ const COPIED_ICON = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden
 // whole answer: tmux attach, a resume with its cd, or claude attach for a
 // background session. The map shows it as given, with kaiusap's note, and writes only notes of its own
 // when there's no command.
-function getBack(d) {
+function getBack(d, quiet = false) {
   if (d.released) return { note: "Released: this handle no longer points to a session, and the session it was on isn't on the map." };
   const held = d.holdsMail ? "It has no handle but still holds open messages: resume it to read or answer them, or mark a message moot from a shell with kaiusap moot <id>." : "";
   // Open somewhere already: the way back is a surface, never the row's command (kaiusap gives none then either).
   if (surfacesOf(d)) return { note: [d.note, held].filter(Boolean).join(" ") };
-  if (d.command) return { cmd: d.command, note: [d.note, held,
+  // Beside the panel's Open in Claude button, kaiusap's note ("Open in the Claude desktop app") only repeats it.
+  if (d.command) return { cmd: d.command, note: [quiet ? "" : d.note, held,
     d.where === "background" ? "Running in the background: this opens it in this terminal; it keeps running when you leave (← or Ctrl+Z)." : ""].filter(Boolean).join(" ") };
   if (held) return { note: [d.note, held].filter(Boolean).join(" ") };
   // Outside tmux (or in a desktop app) the way back is the button, and its own note says which.
@@ -2316,8 +2343,9 @@ function sessionPanel(d) {
   // Outside tmux the server looks for the session's title in Ghostty; a Codex thread kaiusap can't place
   // ("unknown") may still be open in a terminal when it's reachable.
   // With surfaces open, the "Open in" list stands in for the one button.
-  const open = surfacesOf(d), fwd = open ? null : bringForward(d);
-  const back = getBack(d);
+  // Nothing has it open and the app can reopen it: an Open in button beside the command takes the one button's place.
+  const open = surfacesOf(d), app = !open && inApp(d), fwd = open || app ? null : bringForward(d);
+  const back = getBack(d, !!app);
   // A redraw replaces the chevrons; one that had focus gets it back.
   const had = panel.contains(document.activeElement) ? document.activeElement : null;
   const refocus = had?.matches("[data-moons]") ? "[data-moons]" : had?.dataset.moonKids ? `[data-moon-kids="${CSS.escape(had.dataset.moonKids)}"]` : null;
@@ -2329,7 +2357,7 @@ function sessionPanel(d) {
         : `aria-label="${fwd.text}" title="${fwd.tip("this session")}"`}>
         ${fwd.icon16}</button>` : ""}
       <span class="focus-msg ${focusMsg.get(d.id)?.ok === false ? "bad" : ""}" role="status" title="${esc(focusMsg.get(d.id)?.message || "")}">${esc(focusMsg.get(d.id)?.short || "")}</span></div>
-    <div class="getback">${open ? openInList(d, open) + attachLines(open) : ""}${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
+    <div class="getback">${open ? openInList(d, open) + attachLines(open) : ""}${app ? inAppButton(app) : ""}${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
     <dl class="kv">
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>
@@ -2396,6 +2424,11 @@ function sessionPanel(d) {
     focusMsg.set(d.id, { ok: false, short: "Not available", message: fwd.off });
     select(selected);
   });
+  panel.querySelector("[data-afocus]")?.addEventListener("click", e => {
+    if (!app.off) return showTerminal(d.id, e.currentTarget, null, true);
+    focusMsg.set(d.id, { ok: false, short: "Not available", message: app.off });
+    select(selected);
+  });
   panel.querySelectorAll("[data-sfocus]").forEach(b => b.addEventListener("click", e => {
     if (!noFocus) return showTerminal(d.id, e.currentTarget, surfaceOf(b));
     focusMsg.set(d.id, { ok: false, short: "Not available", message: noFocus });
@@ -2412,6 +2445,11 @@ function openInList(d, open) {
     return `<button type="button" data-sfocus data-surface="${surfaceRef(s)}" ${noFocus
       ? `aria-disabled="true" title="${esc(noFocus)}"` : `title="Bring this session forward in ${look.text}${at}"`}>${look.icon14}<span>${look.text}</span></button>`;
   }).join("")}</div></div>`;
+}
+// The app a session nothing has open can be reopened in, as a button in the Open in list's style; the command follows.
+function inAppButton(a) {
+  return `<div class="open-in"><div class="surfaces"><button type="button" data-afocus ${a.off
+    ? `aria-disabled="true" title="${esc(a.off)}"` : `title="${a.tip("this session")}"`}>${HOST_ICON_14}<span>${a.text}</span></button></div></div>`;
 }
 // A tmux surface's own attach command, as the copyable line the map shows for kaiusap's command: kaiusap's, not built.
 function attachLines(open) {

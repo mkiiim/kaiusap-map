@@ -150,7 +150,7 @@ The panel on the right shows what you've selected. With nothing selected, it sho
 **A session's panel**, when you select its circle, is about that one session:
 
 - Its status, such as idle, turn running, or what it's waiting for, and a **Show in terminal** button when its window can come forward (Show in Claude for a session in the Claude desktop app).
-- How to get back to it: its command, with a copy button. When kAIusap lists where the session is open (each terminal, tmux session or Claude desktop app running it), an **Open in** list takes the command's place, with a button for each that brings that one forward: its tmux session, its Terminal.app tab or Ghostty split, or the Claude app on the session (if it has closed since the map last updated, the button says it's no longer open there). One running in the background has no window to bring forward, so its button copies the command that attaches to it, when kAIusap gives one; one in tmux keeps its attach command, with a copy button.
+- How to get back to it: its command, with a copy button. When kAIusap lists where the session is open (each terminal, tmux session or Claude desktop app running it), an **Open in** list takes the command's place, with a button for each that brings that one forward: its tmux session, its Terminal.app tab or Ghostty split, or the Claude app on the session (if it has closed since the map last updated, the button says it's no longer open there). One running in the background has no window to bring forward, so its button copies the command that attaches to it, when kAIusap gives one; one in tmux keeps its attach command, with a copy button. When nothing has the session open, its command is there with an **Open in Claude** button beside it if the Claude desktop app started it at least once: the button reopens it in the app (as do the session's row button and right-click menu), and the command reopens it in a terminal.
 - Its handle, name, folder, where it runs (in tmux, outside tmux, or in an app such as Claude), unread count, and whether it owes a reply.
 - Its session, with a button that copies the session id.
 - The harness and version it's running, and how much of its context it has used.
@@ -178,7 +178,7 @@ A session's panel always shows how to get back to it, with a copy button, and ke
 
 **Show in Claude**, also on macOS only, does the same for a session in the Claude desktop app: it opens the app on that session, and if the session has ended, the app reopens it. The app ignores the request for a session you've archived. With several Claude windows open, it switches the main window to the session.
 
-Right-clicking a circle also offers Show in terminal or Show in Claude when its window can come forward (one item for each place it's open, when kAIusap lists them), or else the Copy command option.
+Right-clicking a circle also offers Show in terminal or Show in Claude when its window can come forward (one item for each place it's open, when kAIusap lists them), or else the Copy command option; a session nothing has open that the Claude app can reopen gets Open in Claude and Copy command both.
 
 ### Read conversations
 
