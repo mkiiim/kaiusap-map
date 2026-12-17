@@ -229,6 +229,7 @@ def merge(who, sessions):
             "reason_code": h["reason_code"], "unread": h["unread"],
             "where": None, "command": None, "tmux_panes": [], "trusted": None, "note": None, "context": None,
             "harness_maker": None, "harness_version": None, "activity": None, "formerly": None, "hosts": [],
+            "surfaces": None, "open_in_app": None,
         }
     for s in sessions.get("sessions", []):
         # An agent a session spawned has a row of its own from kaiusap 0.6.0; it isn't a session (spawned_agents).
@@ -255,6 +256,11 @@ def merge(who, sessions):
             "formerly": s.get("formerly"),
             # The apps hosting the session; missing from an older kaiusap.
             "hosts": s.get("hosts") or [],
+            # The processes running the session; None (an older kaiusap, Codex, or kaiusap can't tell) keeps
+            # the map as it was, so null and [] stay apart.
+            "surfaces": clean_surfaces(s),
+            # Passed through for the page; what it means is the page's business (not used yet).
+            "open_in_app": s.get("open_in_app") if isinstance(s.get("open_in_app"), (dict, bool)) else None,
         })
         if not n.get("name"):
             n["name"] = s.get("name")
@@ -267,6 +273,66 @@ def merge(who, sessions):
     for n in out:
         n["group_label"] = labels.get(n["group"], "(unknown)")
     out.sort(key=lambda n: (n["group"], n["id"]))
+    return out
+
+
+# A surface's fields as kaiusap gives them, each None when unknown. The map sorts surfaces by
+# process_started_at as text, so only kaiusap's own form (UTC to the second, with Z) is kept.
+SURFACE_KINDS = {"app", "terminal", "background"}
+STARTED_AT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+TTY = re.compile(r"/dev/[A-Za-z0-9._/-]{1,64}")
+# The line that goes to a surface without starting a process (claude attach, tmux attach): one line of text.
+COMMAND = re.compile(r"[^\x00-\x1f\x7f]{1,500}")
+
+
+def _text(v, limit=200):
+    return v is None or (isinstance(v, str) and 0 < len(v) <= limit)
+
+
+def _flag(v):
+    return v is None or isinstance(v, bool)
+
+
+def clean_pane(p):
+    """A surface's own tmux pane, in the shape of a tmux_panes entry (the fields the page reads), or False when it
+    isn't one. Not matched against the row's tmux_panes: kaiusap gives each surface its own, complete."""
+    if not (isinstance(p, dict) and isinstance(p.get("tmux_session"), str) and _text(p["tmux_session"])
+            and _flag(p.get("attached")) and _flag(p.get("trusted"))):
+        return False
+    return {"tmux_session": p["tmux_session"], "attached": p.get("attached"), "trusted": p.get("trusted")}
+
+
+def clean_host(h):
+    """A surface's own host app, in the shape of a hosts entry (the fields the page reads), or False when it isn't
+    one. Not matched against the row's hosts, which can be empty while the session is open in an app."""
+    keys = ("app_id", "name", "link", "link_opens")
+    if not (isinstance(h, dict) and h.get("kind") == "app" and all(_text(h.get(k), 2048 if k == "link" else 200) for k in keys)):
+        return False
+    return {"kind": "app", **{k: h.get(k) for k in keys}}
+
+
+def clean_surfaces(row):
+    """The row's `surfaces`, with only the expected keys and types: None when absent or not a list,
+    else the well-formed entries (possibly none). An entry with a value of the wrong type is dropped,
+    not half-kept. Its tmux_pane and host are checked for shape, and kept as the surface gives them."""
+    raw = row.get("surfaces")
+    if not isinstance(raw, list):
+        return None
+    out = []
+    for e in raw[:32]:
+        if not isinstance(e, dict) or e.get("kind") not in SURFACE_KINDS:
+            continue
+        pid, at, tty, cmd = e.get("pid"), e.get("process_started_at"), e.get("tty"), e.get("command")
+        pane = None if e.get("tmux_pane") is None else clean_pane(e["tmux_pane"])
+        host = None if e.get("host") is None else clean_host(e["host"])
+        if ((pid is not None and (type(pid) is not int or pid <= 0))
+                or (at is not None and not (isinstance(at, str) and STARTED_AT.fullmatch(at)))
+                or (tty is not None and not (isinstance(tty, str) and TTY.fullmatch(tty)))
+                or (cmd is not None and not (isinstance(cmd, str) and COMMAND.fullmatch(cmd)))
+                or pane is False or host is False or (host is not None and e["kind"] != "app")):
+            continue
+        out.append({"kind": e["kind"], "pid": pid, "process_started_at": at, "tty": tty, "tmux_pane": pane, "host": host,
+                    "command": cmd})
     return out
 
 

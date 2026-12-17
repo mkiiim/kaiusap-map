@@ -127,6 +127,28 @@ class NoFraming(unittest.TestCase):
                 self.assertEqual(r.getheader("X-Frame-Options"), "DENY")
 
 
+class FocusRequest(unittest.TestCase):
+    """api/focus takes the surface the page picked alongside the session, and answers as before."""
+
+    def test_surface_is_accepted(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), km.make_handler(km.Hub(None, 1.0, True), port))
+        httpd.daemon_threads = True
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        c = HTTPConnection("127.0.0.1", port, timeout=5)
+        self.addCleanup(c.close)
+        body = json.dumps({"id": "atlas-cld", "surface": {"pid": 4242, "process_started_at": "2026-12-16T22:28:16Z"}})
+        c.request("POST", "/api/focus", body, headers={"Host": f"127.0.0.1:{port}", "Origin": f"http://127.0.0.1:{port}",
+                                                       "Content-Type": "application/json"})
+        r = c.getresponse()
+        self.assertEqual(r.status, 200)
+        self.assertEqual(json.loads(r.read())["short"], "Example data")
+
+
 class SettingsFile(unittest.TestCase):
     """settings.toml: the waves' tuning, read over the built-in values and written by the sliders when allowed."""
 
@@ -472,6 +494,79 @@ class Merge(unittest.TestCase):
             {"session_key": "claude:s1/b", "provider": "claude", "spawned_by": "claude:s1", "kind": None, "label": None,
              "started_at": None, "ended_at": None, "end_status": None, "activity": None}])
         self.assertEqual(km.spawned_agents({"sessions": self.sessions()}), [])
+
+    def surfaces_of(self, **more):
+        """The unnamed session's node, from a row with these fields."""
+        rows = [self.row("claude:s2", where="tmux", **more)]
+        return next(n for n in km.merge({"handles": []}, {"sessions": rows}) if n["id"] == "claude:s2")
+
+    def test_surfaces_unknown_stays_none(self):
+        """Absent, null or not a list: kaiusap can't tell, so the page keeps its old ways."""
+        for more in ({}, {"surfaces": None}, {"surfaces": "terminal"}, {"surfaces": {"kind": "terminal"}}):
+            with self.subTest(more=more):
+                self.assertIsNone(self.surfaces_of(**more)["surfaces"])
+        self.assertIsNone(km.merge(self.WHO, {"sessions": []})[0]["surfaces"])  # a handle with no sessions row
+
+    def test_surfaces_empty_kept_apart_from_none(self):
+        self.assertEqual(self.surfaces_of(surfaces=[])["surfaces"], [])
+
+    def test_one_terminal(self):
+        s = {"kind": "terminal", "pid": 4242, "process_started_at": "2026-12-16T22:28:16Z", "tty": "/dev/ttys003",
+             "tmux_pane": None, "host": None, "command": None, "extra": "dropped"}
+        n = self.surfaces_of(surfaces=[s], command=None)
+        self.assertEqual(n["surfaces"], [{k: v for k, v in s.items() if k != "extra"}])
+        self.assertIsNone(n["command"])
+
+    def test_missing_command_is_none(self):
+        """A surface from a kaiusap before `command`: kept, with no command."""
+        s = {"kind": "background", "pid": 7, "process_started_at": None, "tty": None, "tmux_pane": None, "host": None}
+        self.assertEqual(self.surfaces_of(surfaces=[s])["surfaces"], [{**s, "command": None}])
+
+    def test_tmux_app_and_background(self):
+        pane = {"tmux_session": "work", "attached": True, "trusted": True}
+        host = {"kind": "app", "app_id": "com.anthropic.claudefordesktop", "name": "Claude", "link": "claude://x", "link_opens": "session"}
+        surfaces = [
+            {"kind": "terminal", "pid": 10, "process_started_at": "2026-12-16T09:00:00Z", "tty": "/dev/pts/3", "tmux_pane": pane,
+             "host": None, "command": "tmux attach -t work"},
+            {"kind": "app", "pid": 11, "process_started_at": "2026-12-16T10:00:00Z", "tty": None, "tmux_pane": None, "host": host,
+             "command": None},
+            {"kind": "background", "pid": None, "process_started_at": None, "tty": None, "tmux_pane": None, "host": None,
+             "command": "claude attach 0f3c9a2e"},
+        ]
+        n = self.surfaces_of(surfaces=surfaces, tmux_panes=[pane], hosts=[host], open_in_app={"link": "claude://x"})
+        self.assertEqual(n["surfaces"], surfaces)
+        self.assertEqual(n["open_in_app"], {"link": "claude://x"})
+
+    def test_pane_and_host_are_the_surfaces_own(self):
+        """Not looked up in the row's tmux_panes and hosts: an app still running a session last started in a terminal
+        gives an app surface while the row's hosts is empty, and the surface's copy is the one kept."""
+        pane = {"tmux_session": "other", "attached": False, "trusted": None}
+        host = {"kind": "app", "app_id": "com.anthropic.claudefordesktop", "name": "Claude", "link": None, "link_opens": None}
+        surfaces = [
+            {"kind": "terminal", "pid": 10, "process_started_at": None, "tty": None, "tmux_pane": {**pane, "extra": 1},
+             "host": None, "command": "tmux attach -t other"},
+            {"kind": "app", "pid": 11, "process_started_at": None, "tty": None, "tmux_pane": None, "host": host, "command": None},
+        ]
+        n = self.surfaces_of(surfaces=surfaces, tmux_panes=[{"tmux_session": "work", "attached": True}], hosts=[])
+        self.assertEqual(n["surfaces"], [{**surfaces[0], "tmux_pane": pane}, surfaces[1]])
+        self.assertEqual(n["hosts"], [])
+
+    def test_malformed_entries_dropped(self):
+        good = {"kind": "terminal", "pid": 1, "process_started_at": None, "tty": None, "tmux_pane": None, "host": None, "command": None}
+        app = {"kind": "app", "app_id": None, "name": "Claude", "link": None, "link_opens": None}
+        bad = [None, "terminal", {**good, "kind": "window"}, {**good, "kind": None}, {**good, "pid": "1"}, {**good, "pid": True},
+               {**good, "pid": -3}, {**good, "process_started_at": "2026-12-16T22:28:16.123Z"},
+               {**good, "process_started_at": "2026-12-16T22:28:16Z\n"}, {**good, "tty": "ttys003"}, {**good, "tty": "/dev/tty s"},
+               {**good, "tmux_pane": "work"}, {**good, "tmux_pane": {}}, {**good, "tmux_pane": {"tmux_session": 3}},
+               {**good, "tmux_pane": {"tmux_session": ""}}, {**good, "tmux_pane": {"tmux_session": "w", "attached": "yes"}},
+               {**good, "tmux_pane": {"tmux_session": "w", "trusted": 1}},
+               {**good, "host": app}, {**good, "kind": "app", "host": "Claude"}, {**good, "kind": "app", "host": {**app, "kind": "web"}},
+               {**good, "kind": "app", "host": {**app, "name": 5}}, {**good, "kind": "app", "host": {**app, "link": ["claude://x"]}},
+               {**good, "command": 3}, {**good, "command": ""}, {**good, "command": "claude attach x\nrm -rf ~"},
+               {**good, "command": "x" * 501}]
+        self.assertEqual(self.surfaces_of(surfaces=bad + [good])["surfaces"], [good])
+        self.assertEqual(self.surfaces_of(surfaces=bad)["surfaces"], [])
+        self.assertIsNone(self.surfaces_of(open_in_app="claude://x")["open_in_app"])
 
 
 class LayoutStore(unittest.TestCase):
