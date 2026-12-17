@@ -2379,7 +2379,9 @@ function sessionPanel(d) {
   const back = getBack(d, !!app);
   // No line under the buttons: what the note adds to them goes in a button's tooltip instead (the command's copy
   // button, else the app's, the one button's or each surface's), so the heading keeps its height. The one button's
-  // own note only repeats it, and is dropped. With no button at all the note stays, as the only word on the way back.
+  // own note only repeats it, and is dropped. With no button at all the note stays, as the only word on the way back,
+  // in the button row: that row (.getback) is always drawn, holding a button's height even when empty (index.html),
+  // so the heading is as tall with no buttons as with them.
   const extra = back.note && back.note !== fwd?.note ? back.note : "";
   const tipOn = back.cmd ? "cmd" : app ? "app" : fwd ? "fwd" : open ? "open" : "", more = t => extra ? `${t} ${extra}` : t;
   // The command lines (kaiusap's command, or each detached tmux surface's attach line) go in a column of their own,
@@ -2478,8 +2480,9 @@ function sessionPanel(d) {
   }));
   clampCmds();
 }
-// Beside the title, the command column (.head-back) ends at the bottom of the button row and may reach up to the
-// title's top, no further: index.html takes it out of the row's height, and this fits the lines to that space.
+// Beside the title, the command column (.head-back) ends at the bottom of the button row (drawn even with no buttons,
+// a button tall or as tall as its note, so that bottom is always there) and may reach up to the title's top, no
+// further: index.html takes it out of the row's height, and this fits the lines to that space.
 // Each command gets as many whole lines as it needs while they fit; when they don't, a short command keeps its own
 // and the rest share what's left evenly, at least one line each, each clamped one ending in "…".
 // Stacked (a narrow panel) nothing is clamped. Run on each redraw and whenever the panel changes size.

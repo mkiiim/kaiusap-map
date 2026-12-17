@@ -531,6 +531,13 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 /* A session's head is one block: its title, status and way back stay in view together while its details scroll. */
 #panel .session-head, #panel .head-main { display: flex; flex-direction: column; gap: 10px; }
 #panel .session-head .eyebrow { margin-bottom: -6px; }
+/* The button row (.getback) is always there, buttons or none, and is at least one surface button tall, so a session
+   with no buttons (a note only, or nothing) has a head as tall as one with them. The height is the buttons' own:
+   their font's line plus 3px padding and a 1px border top and bottom (.surfaces > * below), and on a touch screen
+   --target-min, which the buttons grow to. A note stands in the row, centred on it; one that wraps makes it taller. */
+#panel .session-head .getback { display: flex; flex-direction: column; justify-content: center;
+  font: 0.72rem var(--font-body); min-height: calc(1lh + 8px); }
+@media (pointer: coarse) { #panel .session-head .getback { min-height: max(var(--target-min), calc(1lh + 8px)); } }
 /* A session's command lines (.head-back) sit in a column of their own beside its title, status and buttons
    (.head-main), so a command doesn't make the head taller; a session with none has no second column. The panel
    is a size container so this follows the panel's width, which the sizer and the window change independently: a
