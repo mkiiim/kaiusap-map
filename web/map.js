@@ -934,7 +934,10 @@ function updateNodes() {
   nodeSel.attr("class", d => `node ${lt && !lt.near.has(d.id) ? "dimmed" : ""} ${d.named ? "" : "unnamed"} ${d.state === "stored" ? "off" : ""} ${d.released ? "released" : ""} ${selected?.type === "node" && selected.d === d ? "selected" : ""} ${picked.has(d) ? "picked" : ""}`)
     .attr("aria-label", d => `${label(d)}, ${d.provider}, ${statusText(d)}${runningText(d) ? ", running " + runningText(d) : ""}${moonsShown(d).on.length ? `, ${moonsShown(d).on.length + moonsShown(d).more} spawned agents under way` : ""}`);
   nodeSel.select(".body").attr("r", d => d.r).attr("fill", d => css(providerOf(d.provider).fill));
-  nodeSel.select(".ring").attr("r", d => d.r + 4).attr("class", d => `ring ${d.state}`);
+  // Only a session mail can reach is ringed: green, or dashed grey when its tmux session is detached. One kaiusap
+  // can't reach has no ring at all (its faded body says it), so the map stays uncluttered.
+  nodeSel.select(".ring").attr("r", d => d.r + 4).attr("class", d => `ring ${d.state}`)
+    .attr("display", d => d.state === "reachable" || d.state === "detached" ? null : "none");
   nodeSel.select(".pick").attr("r", d => d.r * 2 + 10)
     .attr("display", d => picked.has(d) || (selected?.type === "node" && selected.d === d) ? null : "none");
   // Re-draw a mark only when its provider or size changes.
@@ -1936,7 +1939,7 @@ function renderLegend() {
     `
       ${swatch(SWATCH.reach())}<span>Reachable: message will awaken</span>
       ${swatch(`<circle r="9" fill="none" stroke="${css("--color-text-mid")}" stroke-width="2" stroke-dasharray="3 3"/>`)}<span>Detached tmux session</span>
-      ${swatch(`<circle r="9" fill="none" stroke="${css("--color-text-dim")}" stroke-width="1.5"/><circle r="7" fill="${css("--color-provider-claude")}" opacity="0.38"/>`)}<span>Not reachable: messages will be stored</span>
+      ${swatch(`<circle r="7" fill="${css("--color-provider-claude")}" opacity="0.38"/>`)}<span>Not reachable: messages will be stored</span>
       ${swatch(`<circle r="8" fill="none" stroke="${css("--color-text-dim")}" stroke-width="1.5" stroke-dasharray="2 3"/>`)}<span>Released handle: past messages only</span>
 `,
     `

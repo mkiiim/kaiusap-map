@@ -603,7 +603,7 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .node .ring { fill: none; stroke-width: 2.5; }
 .node .ring.reachable { stroke: var(--color-success); stroke-width: 2.5; }
 .node .ring.detached { stroke: var(--color-text-mid); stroke-width: 2; stroke-dasharray: 3 3; }
-.node .ring.stored { stroke: var(--color-text-dim); stroke-width: 1.5; }
+/* A session kaiusap can't reach has no ring (map.js doesn't draw one): its faded body is enough. */
 .node.off .body { opacity: 0.38; }
 /* Turn running (kaiusap-DS): the ring that grows from r + 4 and fades, grey because working isn't mail. */
 .node .wring { fill: none; stroke: var(--color-text-mid); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: owe 1.8s var(--ease-out) infinite; pointer-events: none; }

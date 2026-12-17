@@ -212,7 +212,7 @@ Colour is the harness. Logo is the model provider.
 | --- | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/reachable-dark.svg"><img src="docs/key/reachable-light.svg" alt="Reachable"></picture> | Green ring | Reachable: message will awaken |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/detached-tmux-session-dark.svg"><img src="docs/key/detached-tmux-session-light.svg" alt="Detached tmux session"></picture> | Dashed grey ring | Detached tmux session |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/not-reachable-dark.svg"><img src="docs/key/not-reachable-light.svg" alt="Not reachable"></picture> | Thin grey ring around a faded circle | Not reachable: messages will be stored |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/not-reachable-dark.svg"><img src="docs/key/not-reachable-light.svg" alt="Not reachable"></picture> | Faded circle, no ring | Not reachable: messages will be stored |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/released-handle-dark.svg"><img src="docs/key/released-handle-light.svg" alt="Released handle"></picture> | Dashed outline, no fill | Released handle: past messages only |
 
 **What needs you**
