@@ -529,8 +529,22 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 #panel .panel-head { position: sticky; top: 0; z-index: 1; background: var(--color-surface); padding-bottom: 14px; border-bottom: 1px solid var(--color-border-strong); margin-bottom: 2px; }
 #panel .panel-head + .kv { margin-top: 0; }
 /* A session's head is one block: its title, status and way back stay in view together while its details scroll. */
-#panel .session-head { display: flex; flex-direction: column; gap: 10px; }
+#panel .session-head, #panel .head-main { display: flex; flex-direction: column; gap: 10px; }
 #panel .session-head .eyebrow { margin-bottom: -6px; }
+/* A session's command lines (.head-back) sit in a column of their own beside its title, status and buttons
+   (.head-main), so a command doesn't make the head taller; a session with none has no second column. The panel
+   is a size container so this follows the panel's width, which the sizer and the window change independently: a
+   panel narrower than 324px (the default is 340; a 360px phone gives 328) stacks them, the command lines under the
+   buttons as before. The title column takes up to 62%, enough for most names on one line; the commands wrap, whole,
+   in what's left. */
+#panel { container: panel / inline-size; }
+#panel .head-main, #panel .head-back { min-width: 0; }
+#panel .head-back { display: flex; flex-direction: column; gap: 6px; margin-top: -2px; } /* stacked: 8px under the buttons */
+@container panel (width >= 324px) {
+  #panel .session-head:has(> .head-back) { display: grid; grid-template-columns: fit-content(62%) minmax(0, 1fr); column-gap: 12px; }
+  #panel .head-main { align-self: start; }
+  #panel .head-back { align-self: end; margin-top: 0; } /* beside the buttons, below the title */
+}
 /* A rule between blocks, except where two pieces belong together: the title and its status row,
    the back link and the title, and a list's heading row and the list. */
 /* Rules, in three weights by level: 2px --color-border-strong between the panel's docks (the session panel,

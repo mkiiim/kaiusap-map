@@ -2382,18 +2382,22 @@ function sessionPanel(d) {
   // own note only repeats it, and is dropped. With no button at all the note stays, as the only word on the way back.
   const extra = back.note && back.note !== fwd?.note ? back.note : "";
   const tipOn = back.cmd ? "cmd" : app ? "app" : fwd ? "fwd" : open ? "open" : "", more = t => extra ? `${t} ${extra}` : t;
+  // The command lines (kaiusap's command, or each detached tmux surface's attach line) go in a column of their own,
+  // beside the title, status and buttons, so a session with a command is no taller than one without; on a narrow
+  // panel the column drops below them (index.html). Each line wraps in full, and its copy button copies all of it.
+  const cmds = (open ? attachLines(open) : "") + (back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="${esc(extra ? `Copy. ${extra}` : "Copy")}">${COPY_ICON}</button></div>` : "");
   // A redraw replaces the chevrons; one that had focus gets it back.
   const had = panel.contains(document.activeElement) ? document.activeElement : null;
   const refocus = had?.matches("[data-moons]") ? "[data-moons]" : had?.dataset.moonKids ? `[data-moon-kids="${CSS.escape(had.dataset.moonKids)}"]` : null;
   panel.innerHTML = `
-    <div class="panel-head session-head"><div class="eyebrow">${providerOf(d.provider).name} session</div>
+    <div class="panel-head session-head"><div class="head-main"><div class="eyebrow">${providerOf(d.provider).name} session</div>
       <h2 class="with-mark">${titleBadge(d)}<span>${esc(label(d))}</span></h2>
     <div class="pill-row">${pill(d)}${fwd ? `<button type="button" class="icon" data-focus="${esc(d.id)}" ${fwd.off
         ? `aria-disabled="true" aria-label="${fwd.text}: unavailable. ${esc(fwd.off)}" title="${esc(tipOn === "fwd" ? more(fwd.off) : fwd.off)}"`
         : `aria-label="${fwd.text}" title="${fwd.tip("this session")}${tipOn === "fwd" && extra ? esc(`. ${extra}`) : ""}"`}>
         ${fwd.icon16}</button>` : ""}
       <span class="focus-msg ${focusMsg.get(d.id)?.ok === false ? "bad" : ""}" role="status" title="${esc(focusMsg.get(d.id)?.message || "")}">${esc(focusMsg.get(d.id)?.short || "")}</span></div>
-    <div class="getback">${open ? openInList(d, open, tipOn === "open" ? extra : "") + attachLines(open) : ""}${app ? inAppButton(app, tipOn === "app" ? extra : "") : ""}${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="${esc(extra ? `Copy. ${extra}` : "Copy")}">${COPY_ICON}</button></div>` : ""}${!tipOn && back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
+    <div class="getback">${open ? openInList(d, open, tipOn === "open" ? extra : "") : ""}${app ? inAppButton(app, tipOn === "app" ? extra : "") : ""}${!tipOn && back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>${cmds ? `<div class="head-back">${cmds}</div>` : ""}</div>
     <dl class="kv">
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>
@@ -2474,13 +2478,14 @@ function sessionPanel(d) {
 }
 // Every surface running the session, oldest first, each a button to it, with no label above them: the buttons say
 // where. One in the background copies its command, or, with none, is shown but isn't a button. One in a detached tmux
-// session is shown but isn't a button: its attach line follows the row. The result of a focus shows beside the status
-// pill, as the one button's does. `extra`, the session's note when no command line carries it, ends each tooltip.
+// session is shown but isn't a button: its attach line is in the command column beside the row. The result of a
+// focus shows beside the status pill, as the one button's does. `extra`, the session's note when no command line
+// carries it, ends each tooltip.
 function openInList(d, open, extra = "") {
   const tip = t => esc(extra ? `${t} ${extra}` : t);
   return `<div class="open-in"><div class="surfaces">${open.map(s => {
     const look = surfaceLook(s), at = s.process_started_at ? `, since ${new Date(s.process_started_at).toLocaleString()}` : "";
-    // A detached tmux session's way back is its attach line under the row, so here it's named, not a second copy button.
+    // A detached tmux session's way back is its attach line beside the row, so here it's named, not a second copy button.
     if (detachedPane(s)) return `<span class="surface" title="${tip(look.note)}">${look.icon14}<span>${look.text}</span></span>`;
     if (!look.go && s.command) return `<button type="button" data-copy="${esc(s.command)}" data-label="Copy the background session's command" aria-label="Copy the background session's command" title="${tip(`Copy: ${s.command}`)}">${COPY_ICON}<span>${look.text}</span></button>`;
     if (!look.go) return `<span class="surface" title="${tip(look.note)}">${look.text}</span>`;
@@ -2491,7 +2496,7 @@ function openInList(d, open, extra = "") {
   }).join("")}</div></div>`;
 }
 // The app a session nothing has open can be reopened in, as a button in the surface buttons' style; the command
-// follows. `extra`, the session's note when there's no command line to carry it, ends its tooltip.
+// sits beside it. `extra`, the session's note when there's no command line to carry it, ends its tooltip.
 function inAppButton(a, extra = "") {
   return `<div class="open-in"><div class="surfaces"><button type="button" data-afocus ${a.off
     ? `aria-disabled="true" title="${esc(extra ? `${a.off} ${extra}` : a.off)}"` : `title="${a.tip("this session")}${extra ? esc(`. ${extra}`) : ""}"`}>${HOST_ICON_14}<span>${a.text}</span></button></div></div>`;
