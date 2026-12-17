@@ -33,7 +33,7 @@ The map only reads from kAIusap. It never reads the harnesses or sessions direct
 | The map, in a browser | ✓ | untested | ✓ |
 | Sessions of every harness kAIusap supports for the platform | ✓ | untested | ✓ |
 | **Show in terminal** (Ghostty, Terminal.app) | ✓ | not yet supported | not yet supported |
-| **Show in Claude** (the Claude desktop app) | ✓ | no desktop app | not yet supported |
+| **Show in Claude** (the Claude desktop app) | ✓ | no desktop app | untested |
 | Opening the map from your other devices | ✓ | untested | untested |
 
 > **Windows:** `kaiusap-map start`, `stop` and `status` don't work on Windows yet. Run `kaiusap-map --open` in a terminal instead; Ctrl-C stops it.
@@ -42,7 +42,7 @@ The map only reads from kAIusap. It never reads the harnesses or sessions direct
 
 |  | macOS | Linux, including WSL | Windows |
 | --- | --- | --- | --- |
-| [kAIusap](https://github.com/mkiiim/kaiusap) 0.5.2 or later | ✓ | ✓ | ✓ |
+| [kAIusap](https://github.com/mkiiim/kaiusap) 0.7.0 or later | ✓ | ✓ | ✓ |
 | Python 3.12 or later | ✓ | ✓ | ✓ |
 | `uv` | ✓ | ✓ | ✓ |
 | Tailscale, to open the map from your other devices | optional | optional | optional |
@@ -150,7 +150,7 @@ The panel on the right shows what you've selected. With nothing selected, it sho
 **A session's panel**, when you select its circle, is about that one session:
 
 - Its status, such as idle, turn running, or what it's waiting for, and a **Show in terminal** button when its window can come forward (Show in Claude for a session in the Claude desktop app).
-- How to get back to it: its command, with a copy button.
+- How to get back to it: its command, with a copy button. When kAIusap lists where the session is open (each terminal, tmux session or Claude desktop app running it), a button for each takes the command's place and brings that one forward: its tmux session, its Terminal.app tab or Ghostty split, or the Claude app on the session (if it has closed since the map last updated, the button says it's no longer open there). One running in the background, or in a tmux session no terminal is attached to, has no window to bring forward, so it's named but isn't a button: the command that attaches to it, with a copy button, is all the map offers for it, when kAIusap gives one; one in a tmux session a terminal is attached to has its button and no attach command (when kAIusap can't tell, it has both). When nothing has the session open, its command is there with an **Open in Claude** button beside it if the Claude desktop app started it at least once: the button reopens it in the app (as do the session's row button and right-click menu), and the command reopens it in a terminal.
 - Its handle, name, folder, where it runs (in tmux, outside tmux, or in an app such as Claude), unread count, and whether it owes a reply.
 - Its session, with a button that copies the session id.
 - The harness and version it's running, and how much of its context it has used.
@@ -174,11 +174,11 @@ Your layout is kept by the map, so it's still there after a refresh or a restart
 
 ### Get back to a session
 
-A session's panel always shows how to get back to it, with a copy button, and keeps that, with the session's name and status, in view while its details scroll: usually a `tmux attach`, or a resume command for a session that isn't running. **Show in terminal**, on macOS only for now, brings the session's window to the front. It works for sessions in tmux shown in Ghostty (1.3 or later) or Terminal.app, and for sessions outside tmux in Ghostty. macOS asks you to let the map control Ghostty or Terminal on first run.
+A session's panel always shows how to get back to it, as a button that brings it forward or a command with a copy button, and keeps that, with the session's name and status, in view while its details scroll: usually a `tmux attach` for a tmux session no terminal shows, or a resume command for a session that isn't running. **Show in terminal**, on macOS only for now, brings the session's window to the front. It works for sessions in tmux shown in Ghostty (1.3 or later) or Terminal.app, and for sessions outside tmux in Ghostty. macOS asks you to let the map control Ghostty or Terminal on first run.
 
-**Show in Claude**, also on macOS only, does the same for a session in the Claude desktop app: it opens the app on that session, and if the session has ended, the app reopens it. The app ignores the request for a session you've archived. With several Claude windows open, it switches the main window to the session.
+**Show in Claude**, on macOS, does the same for a session in the Claude desktop app: it opens the app on that session, and if the session has ended, the app reopens it. The app ignores the request for a session you've archived. With several Claude windows open, it switches the main window to the session. Opening a session in the Claude app (Show in Claude and Open in Claude) is built for Windows too, but hasn't yet been tried on a real Windows machine. Show in terminal doesn't work on Windows yet: a session's terminals are listed, greyed out, and you switch to them yourself.
 
-Right-clicking a circle also offers Show in terminal or Show in Claude when its window can come forward, or else the Copy command option.
+Right-clicking a circle also offers Show in terminal or Show in Claude when its window can come forward (one item for each place it's open, when kAIusap lists them), or else the Copy command option; a session nothing has open that the Claude app can reopen gets Open in Claude and Copy command both.
 
 ### Read conversations
 
@@ -212,7 +212,7 @@ Colour is the harness. Logo is the model provider.
 | --- | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/reachable-dark.svg"><img src="docs/key/reachable-light.svg" alt="Reachable"></picture> | Green ring | Reachable: message will awaken |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/detached-tmux-session-dark.svg"><img src="docs/key/detached-tmux-session-light.svg" alt="Detached tmux session"></picture> | Dashed grey ring | Detached tmux session |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/not-reachable-dark.svg"><img src="docs/key/not-reachable-light.svg" alt="Not reachable"></picture> | Thin grey ring around a faded circle | Not reachable: messages will be stored |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/not-reachable-dark.svg"><img src="docs/key/not-reachable-light.svg" alt="Not reachable"></picture> | Faded circle, no ring | Not reachable: messages will be stored |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/key/released-handle-dark.svg"><img src="docs/key/released-handle-light.svg" alt="Released handle"></picture> | Dashed outline, no fill | Released handle: past messages only |
 
 **What needs you**

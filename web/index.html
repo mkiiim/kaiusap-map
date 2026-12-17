@@ -97,18 +97,20 @@ button.icon { padding: 6px 7px; }
 .filter-count { margin: 2px 0 0; font-size: var(--text-xs); color: var(--color-text-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media not (any-pointer: fine) { .menu .fine { display: none; } } /* no wheel or trackpad: a touch screen alone, not an iPad with a trackpad */
 @media (pointer: coarse) and (max-width: 760px) { #filter-label { display: none !important; } }
-/* Right-click on a session: one item, at the pointer, over everything. */
-.ctx { position: fixed; z-index: 40; min-width: 180px; max-width: 320px; padding: 4px;
+/* Right-click on a session: one item (one per surface it has open), at the pointer, over everything. */
+.ctx { position: fixed; z-index: 40; min-width: 180px; max-width: min(320px, calc(100vw - 16px)); padding: 4px;
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
 .ctx[hidden] { display: none; }
-.ctx button { width: 100%; border: 0; border-radius: var(--radius-sm); padding: 6px 8px; gap: 8px; align-items: flex-start; text-align: left; }
-.ctx button > svg { flex: none; margin-top: 2px; color: var(--color-text-mid); }
+.ctx button { display: flex; width: 100%; border: 0; border-radius: var(--radius-sm); padding: 6px 8px; gap: 8px; align-items: center; text-align: left; }
+.ctx button > svg { flex: none; color: var(--color-text-mid); }
 .ctx button:hover:not([aria-disabled="true"]), .ctx button:focus-visible { background: var(--color-primary-light); outline: none; }
 .ctx button:hover:not([aria-disabled="true"]) > svg { color: var(--color-primary); }
 .ctx button[aria-disabled="true"] { color: var(--color-text-mid); cursor: default; }
-.ctx-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ctx-text code, .ctx-text small { font: 400 0.7rem var(--font-mono); color: var(--color-text-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx-text small { font-family: var(--font-body); white-space: normal; }
+/* Every item is one line: the command or note sits beside the label, cut short with an ellipsis (the item's tooltip has it whole). */
+.ctx-text { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.ctx-text code, .ctx-text small { flex: 0 1 auto; min-width: 0; font: 400 0.7rem var(--font-mono); color: var(--color-text-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-text small { font-family: var(--font-body); }
+.ctx-text.ctx-flash { display: block; overflow: hidden; text-overflow: ellipsis; }
 /* Map controls (2026-12-08): one control height, 28px, and --target-min on a touch screen. */
 :root { --ctl-h: 28px; }
 @media (pointer: coarse) { :root { --ctl-h: var(--target-min); } }
@@ -527,8 +529,33 @@ p.note { font-size: 0.8rem; color: var(--color-text-mid); margin: 0; line-height
 #panel .panel-head { position: sticky; top: 0; z-index: 1; background: var(--color-surface); padding-bottom: 14px; border-bottom: 1px solid var(--color-border-strong); margin-bottom: 2px; }
 #panel .panel-head + .kv { margin-top: 0; }
 /* A session's head is one block: its title, status and way back stay in view together while its details scroll. */
-#panel .session-head { display: flex; flex-direction: column; gap: 10px; }
+#panel .session-head, #panel .head-main { display: flex; flex-direction: column; gap: 10px; }
 #panel .session-head .eyebrow { margin-bottom: -6px; }
+/* The button row (.getback) is always there, buttons or none, and is at least one surface button tall, so a session
+   with no buttons (a note only, or nothing) has a head as tall as one with them. The height is the buttons' own:
+   their font's line plus 3px padding and a 1px border top and bottom (.surfaces > * below), and on a touch screen
+   --target-min, which the buttons grow to. A note stands in the row, centred on it; one that wraps makes it taller. */
+#panel .session-head .getback { display: flex; flex-direction: column; justify-content: center;
+  font: 0.72rem var(--font-body); min-height: calc(1lh + 8px); }
+@media (pointer: coarse) { #panel .session-head .getback { min-height: max(var(--target-min), calc(1lh + 8px)); } }
+/* A session's command lines (.head-back) sit in a column of their own beside its title, status and buttons
+   (.head-main), so a command doesn't make the head taller; a session with none has no second column. The panel
+   is a size container so this follows the panel's width, which the sizer and the window change independently: a
+   panel narrower than 324px (the default is 340; a 360px phone gives 328) stacks them, the command lines under the
+   buttons as before. The title column takes up to 62%, enough for most names on one line; the commands take what's
+   left. Beside the title the column is no taller than the title, status and buttons: contain: size takes it out of
+   the row's height, it stretches to the row and its lines sit at the bottom, level with the buttons' bottom edge,
+   and a command too long for it is clamped to whole lines ending in "…" (clampCmds in map.js fits the count to the
+   space, up to the title's top); the copy button takes the clamped box's height. Stacked, each wraps in full. */
+#panel { container: panel / inline-size; }
+#panel .head-main, #panel .head-back { min-width: 0; }
+#panel .head-back { display: flex; flex-direction: column; gap: 6px; margin-top: -2px; } /* stacked: 8px under the buttons */
+@container panel (width >= 324px) {
+  #panel .session-head:has(> .head-back) { display: grid; grid-template-columns: fit-content(62%) minmax(0, 1fr); column-gap: 12px; }
+  #panel .head-main { align-self: start; }
+  #panel .session-head:has(> .head-back) > .head-back { align-self: stretch; justify-content: flex-end; margin-top: 0; contain: size; }
+  #panel .head-back .cmd code { display: -webkit-box; -webkit-box-orient: vertical; overflow: clip; overflow-clip-margin: content-box; } /* clipped at the text: no part-line in the padding */
+}
 /* A rule between blocks, except where two pieces belong together: the title and its status row,
    the back link and the title, and a list's heading row and the list. */
 /* Rules, in three weights by level: 2px --color-border-strong between the panel's docks (the session panel,
@@ -607,7 +634,7 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .node .ring { fill: none; stroke-width: 2.5; }
 .node .ring.reachable { stroke: var(--color-success); stroke-width: 2.5; }
 .node .ring.detached { stroke: var(--color-text-mid); stroke-width: 2; stroke-dasharray: 3 3; }
-.node .ring.stored { stroke: var(--color-text-dim); stroke-width: 1.5; }
+/* A session kaiusap can't reach has no ring (map.js doesn't draw one): its faded body is enough. */
 .node.off .body { opacity: 0.38; }
 /* Turn running (kaiusap-DS): the ring that grows from r + 4 and fades, grey because working isn't mail. */
 .node .wring { fill: none; stroke: var(--color-text-mid); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: owe 1.8s var(--ease-out) infinite; pointer-events: none; }
@@ -698,6 +725,17 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
   background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 4px 6px; }
 .cmd button { padding: 3px 8px; font-size: 0.72rem; }
 .cmd button.icon { flex: none; padding: 0 7px; justify-content: center; border-radius: var(--radius-sm); }
+/* Every surface running the session, each a button the command's copy button's size, with no label above them;
+   one in the background, or in a tmux session no terminal is attached to, is shown in a dashed outline, not a button. */
+.open-in { display: flex; flex-direction: column; gap: 6px; }
+.open-in + * { margin-top: 8px; }
+.surfaces { display: flex; flex-wrap: wrap; gap: 6px; }
+.surfaces > * { padding: 3px 8px; font-size: 0.72rem; border-radius: var(--radius-sm); }
+.surfaces > button > svg { flex: none; color: var(--color-text-mid); }
+.surfaces > button[aria-disabled="true"] { color: var(--color-text-dim); opacity: 0.6; cursor: default; }
+.surfaces > button[aria-disabled="true"]:hover { border-color: var(--color-border); }
+.surfaces > .surface { display: inline-flex; align-items: center; gap: 6px; border: 1px dashed var(--color-border); color: var(--color-text-mid); }
+.surfaces > .surface > svg { flex: none; }
 /* Status pill with the show-terminal button beside it, then its short result. */
 .pill-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pill-row button.icon { flex: none; padding: 2px 5px; }

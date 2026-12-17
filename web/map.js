@@ -7,8 +7,12 @@ let demo = false, subjects = [], liveMessages = [], seenIds = null;
 // A message picked in a session panel's open conversation, {k: link key, id}: its line is lit on the map while
 // the session stays selected. Cleared by picking it again, closing its conversation, or selecting something else.
 let traced = null;
-// Why the server can't bring windows forward on its machine (no focus backend, as on Linux), or null when it can.
+// Why the server can't bring terminal windows forward on its machine (no focus backend, as on Linux, or none for
+// terminals, as on Windows), or null when it can.
 let noFocus = null;
+// Why it can't open a session in its desktop app (as on Linux), or null when it can; and whether it opens the app by
+// its claude:// link alone, with no bundle id (Windows). An older server sends neither: then the app goes as the terminals do.
+let noApp = null, appByLink = false;
 let lastUpdate = null, lastError = null;
 
 // ---------- helpers ----------
@@ -1009,7 +1013,10 @@ function updateNodes() {
   nodeSel.attr("class", d => `node ${lt && !lt.near.has(d.id) ? "dimmed" : ""} ${d.named ? "" : "unnamed"} ${d.state === "stored" ? "off" : ""} ${d.released ? "released" : ""} ${selected?.type === "node" && selected.d === d ? "selected" : ""} ${picked.has(d) ? "picked" : ""}`)
     .attr("aria-label", d => `${label(d)}, ${d.provider}, ${statusText(d)}${runningText(d) ? ", running " + runningText(d) : ""}${moonsShown(d).on.length ? `, ${moonsShown(d).on.length + moonsShown(d).more} spawned agents under way` : ""}`);
   nodeSel.select(".body").attr("r", d => d.r).attr("fill", d => css(providerOf(d.provider).fill));
-  nodeSel.select(".ring").attr("r", d => d.r + 4).attr("class", d => `ring ${d.state}`);
+  // Only a session mail can reach is ringed: green, or dashed grey when its tmux session is detached. One kaiusap
+  // can't reach has no ring at all (its faded body says it), so the map stays uncluttered.
+  nodeSel.select(".ring").attr("r", d => d.r + 4).attr("class", d => `ring ${d.state}`)
+    .attr("display", d => d.state === "reachable" || d.state === "detached" ? null : "none");
   nodeSel.select(".pick").attr("r", d => d.r * 2 + 10)
     .attr("display", d => picked.has(d) || (selected?.type === "node" && selected.d === d) ? null : "none");
   // Re-draw a mark only when its provider or size changes.
@@ -2015,7 +2022,7 @@ function renderLegend() {
     `
       ${swatch(SWATCH.reach())}<span>Reachable: message will awaken</span>
       ${swatch(`<circle r="9" fill="none" stroke="${css("--color-text-mid")}" stroke-width="2" stroke-dasharray="3 3"/>`)}<span>Detached tmux session</span>
-      ${swatch(`<circle r="9" fill="none" stroke="${css("--color-text-dim")}" stroke-width="1.5"/><circle r="7" fill="${css("--color-provider-claude")}" opacity="0.38"/>`)}<span>Not reachable: messages will be stored</span>
+      ${swatch(`<circle r="7" fill="${css("--color-provider-claude")}" opacity="0.38"/>`)}<span>Not reachable: messages will be stored</span>
       ${swatch(`<circle r="8" fill="none" stroke="${css("--color-text-dim")}" stroke-width="1.5" stroke-dasharray="2 3"/>`)}<span>Released handle: past messages only</span>
 `,
     `
@@ -2090,7 +2097,13 @@ const focusMsg = new Map();
 // promises more than it will do: a link the server won't hand to the app makes it "Open", not "Show in".
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/, HOST_LINK = /^([a-z][a-z0-9+.-]{0,31}):[\x21-\x7e]{1,480}$/;
 const REFUSED_SCHEMES = new Set(["file", "http", "https", "javascript", "data", "about", "ftp", "blob", "vbscript"]);
+// Where the server opens an app by its link alone (Windows, focus.py CLAUDE_LINK), only a Claude app link to a session.
+const CLAUDE_LINK = /^claude:\/\/(resume\?session=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|code\/continue\?session=[A-Za-z0-9_.~-]{1,128}(&[A-Za-z0-9_.~-]{1,64}=[A-Za-z0-9_.~-]{0,128}){0,8})$/;
 function hostOf(d) {
+  if (appByLink) {
+    const h = (d.hosts || []).find(h => h && h.kind === "app" && typeof h.link === "string" && CLAUDE_LINK.test(h.link));
+    return h ? { ...h } : null;
+  }
   const h = (d.hosts || []).find(h => h && h.kind === "app" && BUNDLE_ID.test(h.app_id || ""));
   if (!h) return null;
   const m = typeof h.link === "string" && HOST_LINK.exec(h.link);
@@ -2104,11 +2117,11 @@ function hostOf(d) {
 // ("unknown") that may still be open in a terminal when it's reachable. When the server has no way to bring windows
 // forward, the answer carries `off`, the reason, and every place shows the action greyed out with that reason.
 function bringForward(d) {
-  const fwd = bringForwardHere(d);
-  if (!fwd || !noFocus) return fwd;
+  const fwd = bringForwardHere(d), off = fwd?.kind === "app" ? noApp : noFocus;
+  if (!fwd || !off) return fwd;
   const lead = fwd.kind === "app" ? `${d.where === "not_running" ? "Last run" : "Running"} in ${fwd.app}. `
     : d.where === "not_in_tmux" ? "Running outside tmux, so there's nothing to attach to. " : "";
-  return { ...fwd, off: noFocus, note: lead + noFocus };
+  return { ...fwd, off, note: lead + off };
 }
 function bringForwardHere(d) {
   if (d.demo || d.released) return null;
@@ -2128,10 +2141,62 @@ function bringForwardHere(d) {
   return null;
 }
 function focusable(d) { return !!bringForward(d); }
-async function requestFocus(id) {
+// The live processes running a session, from kaiusap's `surfaces` (in no set order), oldest first. Null when there
+// are none, or kaiusap can't tell (an older kaiusap, a Codex or OpenCode session): every place then goes on as before.
+// While one is open, each is its own way back and the map offers no command that starts a process: only a surface's
+// own `command`, which attaches to it (claude attach for one in the background, tmux attach for a tmux pane).
+// A surface's tmux_pane and host are its own, and complete: never looked up in the row's tmux_panes or hosts.
+// process_started_at is UTC to the second, so its text sorts as its time; an unknown start counts as the oldest.
+const startOf = s => s.process_started_at || "";
+function surfacesOf(d) {
+  if (d.released || !Array.isArray(d.surfaces)) return null;
+  const list = d.surfaces.filter(s => s && typeof s === "object").sort((a, b) => startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : 0);
+  return list.length ? list : null;
+}
+// A tmux surface kaiusap knows no terminal is attached to (attached false; null is unknown, and goes as attached).
+const detachedPane = s => s.kind === "terminal" && !!s.tmux_pane?.tmux_session && s.tmux_pane.attached === false;
+// A surface's words (escaped, for HTML) and glyph. One in the background, or in a tmux session no terminal is attached
+// to, has no window to bring forward, so it's never a target: its command, when it has one, is its way back, as a
+// line of its own in the command column (attachLines) and a Copy command item in the right-click menu.
+function surfaceLook(s) {
+  if (s.kind === "background") return { text: "Background", icon14: null, go: false, note: s.command
+    ? "Running in the background, so there's no window to bring forward: its attach line opens it in a terminal."
+    : "Running in the background: there's no window to bring forward." };
+  if (s.kind === "app") return { text: esc(s.host?.name || "its app"), icon14: HOST_ICON_14, go: true };
+  if (detachedPane(s)) return { text: `tmux ${esc(s.tmux_pane.tmux_session)}`, icon14: TERM_ICON_14, go: false, note: s.command
+    ? "Not attached to any terminal, so there's no window to bring forward: its attach line opens it in a terminal."
+    : "Not attached to any terminal, so there's no window to bring forward." };
+  if (s.tmux_pane?.tmux_session) return { text: `tmux ${esc(s.tmux_pane.tmux_session)}`, icon14: TERM_ICON_14, go: true };
+  return { text: `Terminal${s.tty ? " " + esc(s.tty.replace(/^\/dev\//, "")) : ""}`, icon14: TERM_ICON_14, go: true };
+}
+// Why the server can't bring this surface forward on its machine, or null: an app's and a terminal's can differ
+// (Windows). Where an app opens by its link alone, an app surface without a Claude link to the session can't open.
+const surfaceOff = s => s.kind !== "app" ? noFocus : noApp
+  || (appByLink && !hostOf({ hosts: [s.host] }) ? "kaiusap gives no link that opens this session in the app, so the map can't open it." : null);
+// Which process to bring forward, for the server: the session alone doesn't say once there are several.
+const surfaceRef = s => esc(JSON.stringify({ pid: s.pid ?? null, process_started_at: s.process_started_at ?? null }));
+const surfaceOf = el => { try { return el.dataset.surface ? JSON.parse(el.dataset.surface) : null; } catch (e) { return null; } };
+// The one place a single button goes (a session row): the newest surface with a window.
+const newestSurface = list => list.filter(s => surfaceLook(s).go).at(-1) || null;
+// The way back when no surface has a window: the newest windowless surface's command (in the background, or in a
+// detached tmux session), which attaches to it.
+const attachCmd = list => list.filter(s => !surfaceLook(s).go && s.command).at(-1)?.command || null;
+// A session nothing has open (kaiusap's surfaces is []) that the Claude desktop app started at least once: kaiusap's
+// open_in_app, the app to reopen it in, beside the command line. Offered only with a link that lands on the session and
+// that the server will hand to the app (the same checks as hostOf); kaiusap gives none for a session id that isn't a
+// UUID. Never while a surface is open, or kaiusap can't tell (null): reopening it then could start a second process.
+function inApp(d) {
+  if (d.released || !Array.isArray(d.surfaces) || d.surfaces.length || !d.open_in_app || typeof d.open_in_app !== "object") return null;
+  const h = hostOf({ hosts: [d.open_in_app] });
+  if (!h || !h.link || h.link_opens !== "session") return null;
+  const raw = h.name || "its app", app = esc(raw);
+  return { app: raw, text: `Open in ${app}`, row: name => `Open ${name} in ${app}`, tip: name => `Reopen ${name} in ${app}`, off: noApp };
+}
+async function requestFocus(id, surface = null, reopen = false) {
   let res;
   try {
-    const r = await fetch("api/focus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+    const body = reopen ? { id, open_in_app: true } : surface ? { id, surface } : { id };
+    const r = await fetch("api/focus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     res = r.ok ? await r.json()
       : r.status === 501 || r.status === 404 ? { ok: false, short: "Restart the server", message: "The map server is older than this page; restart it to use this." }
       : { ok: false, short: "Refused", message: `The map server refused (${r.status}).` };
@@ -2139,9 +2204,9 @@ async function requestFocus(id) {
   res.short ||= res.ok ? "Shown" : "Failed";
   return res;
 }
-async function showTerminal(id, btn) {
+async function showTerminal(id, btn, surface = null, reopen = false) {
   btn.disabled = true;
-  const res = await requestFocus(id);
+  const res = await requestFocus(id, surface, reopen);
   focusMsg.set(id, res);
   if (selected?.type === "node" && selected.d.id === id) select(selected);
   else btn.disabled = false;
@@ -2167,13 +2232,33 @@ const HOST_ICON_14 = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidde
 const HOST_ICON_16 = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M5.75 2.75v10.5M8 6.5h4M8 9h2.5"/></svg>`;
 function rowAct(n) {
   if (!n || typeof n !== "object") return "";
-  const name = esc(label(n)), fwd = bringForward(n);
+  const name = esc(label(n)), open = surfacesOf(n);
+  if (open) return surfaceRowAct(n, open, name);
+  // Nothing has it open: the app rather than the command, since it starts no process in a terminal.
+  const a = inApp(n);
+  if (a) return a.off
+    ? `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(a.off)}" aria-label="${a.row(name)}: unavailable. ${esc(a.off)}" title="${esc(a.off)}">${HOST_ICON_14}</button>`
+    : `<button type="button" class="icon row-act" data-rfocus="${esc(n.id)}" data-in-app="1" aria-label="${a.row(name)}" title="${a.tip(name)}">${HOST_ICON_14}</button>`;
+  const fwd = bringForward(n);
   if (fwd && !fwd.off) return `<button type="button" class="icon row-act" data-rfocus="${esc(n.id)}" aria-label="${fwd.row(name)}" title="${fwd.tip(name)}">${fwd.icon14}</button>`;
   const back = getBack(n);
   if (back.cmd) return `<button type="button" class="icon row-act" data-rcopy="${esc(back.cmd)}" aria-label="Copy ${name}'s command" title="Copy: ${esc(back.cmd)}">${COPY_ICON}</button>`;
   if (fwd) return `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(fwd.off)}" aria-label="${fwd.row(name)}: unavailable. ${esc(fwd.off)}" title="${esc(fwd.off)}">${fwd.icon14}</button>`;
   const why = back.note || "There's no command to get back to this session.";
   return `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(why)}" aria-label="Copy ${name}'s command: unavailable. ${esc(why)}" title="${esc(why)}">${COPY_ICON}</button>`;
+}
+// A session with surfaces open: the button goes to the newest with a window the server can bring forward (else the
+// newest with one), and says how many are open when it's one of several (the panel and the right-click menu list them
+// all). Greyed out, with the reason, when the server can't bring windows forward or no surface has a window (each in
+// the background or in a detached tmux session); with no window anywhere, one with a command copies that command.
+function surfaceRowAct(n, open, name) {
+  const cmd = !newestSurface(open) && attachCmd(open);
+  if (cmd) return `<button type="button" class="icon row-act" data-rcopy="${esc(cmd)}" aria-label="Copy ${name}'s command" title="Copy: ${esc(cmd)}">${COPY_ICON}</button>`;
+  // The newest the server can bring forward here (on Windows an app's, before a newer terminal's), else the newest.
+  const s = newestSurface(open.filter(x => !surfaceOff(x))) || newestSurface(open), look = s && surfaceLook(s), why = !s ? surfaceLook(open[0]).note : surfaceOff(s);
+  const of = open.length < 2 ? "" : s === newestSurface(open) ? ` (the newest of ${open.length} open)` : ` (one of ${open.length} open)`;
+  if (why) return `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(why)}" aria-label="Show ${name}: unavailable. ${esc(why)}" title="${esc(why)}">${look?.icon14 || TERM_ICON_14}</button>`;
+  return `<button type="button" class="icon row-act" data-rfocus="${esc(n.id)}" data-surface="${surfaceRef(s)}" aria-label="Show ${name} in ${look.text}${of}" title="Bring ${name} forward in ${look.text}${of}">${look.icon14}</button>`;
 }
 // The 1.2s feedback: a glyph and a title in place of the button's own, and, for a failed focus, the message in place
 // of the row's status line.
@@ -2209,25 +2294,27 @@ document.addEventListener("click", async e => {
   if (b.dataset.rcopy) navigator.clipboard?.writeText(b.dataset.rcopy).then(() => rowFlash(b, COPIED_ICON, "Copied"), () => rowFlash(b, null, "Couldn't copy"));
   else if (b.dataset.rwhy) toggleWhy(b);
   else if (b.dataset.rfocus && !b.dataset.flashing) {
-    const res = await requestFocus(b.dataset.rfocus);
+    const res = await requestFocus(b.dataset.rfocus, surfaceOf(b), !!b.dataset.inApp);
     rowFlash(b, res.ok ? COPIED_ICON : CLEAR_ICON, res.message || res.short, !res.ok);
   }
 });
 // Right-click on a session (desktop): a one-item menu with the same action as its list rows. Show in terminal when its
-// window can come forward; else copy kaiusap's command; else the copy item, unavailable, with the reason under it.
+// window can come forward; else copy kaiusap's command; else the copy item, unavailable, with the reason beside it.
+// With surfaces open, one item for each that has a window instead.
 // Shift+F10 or the menu key on a focused session opens it there.
 const ctxEl = document.getElementById("ctx"), ctxStatus = document.getElementById("ctx-status");
 let ctxFrom = null, ctxTimer = 0;
 function openCtx(d, e) {
   clearTimeout(ctxTimer); ctxStatus.textContent = "";
-  const name = esc(label(d)), fwd = bringForward(d), back = fwd && !fwd.off ? null : getBack(d);
-  ctxEl.innerHTML = !back
+  const name = esc(label(d)), fwd = bringForward(d), back = fwd && !fwd.off ? null : getBack(d), open = surfacesOf(d);
+  const a = !open && inApp(d);
+  ctxEl.innerHTML = open ? surfaceItems(d, open) : a ? inAppItems(d, a) : !back
     ? `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}">${fwd.icon14}<span class="ctx-text">${fwd.text}</span></button>`
     : fwd && !back.cmd
-      ? `<button type="button" role="menuitem" aria-disabled="true">${fwd.icon14}<span class="ctx-text">${fwd.text}<small>${esc(fwd.off)}</small></span></button>`
+      ? `<button type="button" role="menuitem" aria-disabled="true" title="${esc(fwd.off)}">${fwd.icon14}<span class="ctx-text">${fwd.text}<small>${esc(fwd.off)}</small></span></button>`
     : back.cmd
       ? `<button type="button" role="menuitem" data-ccopy="${esc(back.cmd)}" title="${esc(back.cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(back.cmd)}</code></span></button>`
-      : `<button type="button" role="menuitem" aria-disabled="true">${COPY_ICON}<span class="ctx-text">No command to copy<small>${esc(back.note || "There's no command to get back to this session.")}</small></span></button>`;
+      : (n => `<button type="button" role="menuitem" aria-disabled="true" title="${n}">${COPY_ICON}<span class="ctx-text">No command to copy<small>${n}</small></span></button>`)(esc(back.note || "There's no command to get back to this session."));
   ctxEl.setAttribute("aria-label", `${label(d)}`);
   ctxFrom = e.currentTarget;
   ctxEl.hidden = false;
@@ -2238,6 +2325,26 @@ function openCtx(d, e) {
   ctxEl.style.left = `${Math.max(8, Math.min(x + 2, innerWidth - w - 8))}px`;
   ctxEl.style.top = `${Math.max(8, Math.min(y + 2, innerHeight - h - 8))}px`;
   ctxEl.querySelector("button").focus({ preventScroll: true });
+}
+// Nothing has it open, and the app can reopen it: the app first, then the command, as in the panel.
+function inAppItems(d, a) {
+  const cmd = getBack(d).cmd;
+  return (a.off
+    ? `<button type="button" role="menuitem" aria-disabled="true" title="${esc(a.off)}">${HOST_ICON_14}<span class="ctx-text">${a.text}<small>${esc(a.off)}</small></span></button>`
+    : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-in-app="1">${HOST_ICON_14}<span class="ctx-text">${a.text}</span></button>`)
+    + (cmd ? `<button type="button" role="menuitem" data-ccopy="${esc(cmd)}" title="${esc(cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(cmd)}</code></span></button>` : "");
+}
+// One item per surface with a window; a windowless surface's command (one in the background, or a detached tmux
+// surface's attach line) is a Copy command item of its own, never a Show item, each command once. With no window
+// and no command anywhere, why there's nothing to offer.
+function surfaceItems(d, open) {
+  const go = open.filter(s => surfaceLook(s).go), copy = c => `<button type="button" role="menuitem" data-ccopy="${esc(c)}" title="${esc(c)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(c)}</code></span></button>`;
+  const cmds = [...new Set(open.filter(s => !surfaceLook(s).go && s.command).map(s => s.command))];
+  if (!go.length && !cmds.length) { const look = surfaceLook(open[0]); return `<button type="button" role="menuitem" aria-disabled="true" title="${esc(look.note)}">${look.icon14 || TERM_ICON_14}<span class="ctx-text">${look.text}<small>${esc(look.note)}</small></span></button>`; }
+  return go.map(s => { const look = surfaceLook(s), off = surfaceOff(s); return off
+    ? `<button type="button" role="menuitem" aria-disabled="true" title="${esc(off)}">${look.icon14}<span class="ctx-text">Show in ${look.text}<small>${esc(off)}</small></span></button>`
+    : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-surface="${surfaceRef(s)}">${look.icon14}<span class="ctx-text">Show in ${look.text}</span></button>`; }).join("")
+    + cmds.map(copy).join("");
 }
 function closeCtx(back = false) {
   clearTimeout(ctxTimer);
@@ -2250,7 +2357,8 @@ function closeCtx(back = false) {
 // also said through #ctx-status, a live region that's always in the page, so a screen reader announces it. Opening
 // or closing a menu cancels a pending close, so it can't close the next one.
 function ctxFlash(b, icon, text, close) {
-  b.innerHTML = `${icon}<span class="ctx-text">${esc(text)}</span>`;
+  b.innerHTML = `${icon}<span class="ctx-text ctx-flash">${esc(text)}</span>`;
+  b.title = text;
   ctxStatus.textContent = text;
   if (close) ctxTimer = setTimeout(() => closeCtx(), 700);
 }
@@ -2260,30 +2368,39 @@ ctxEl.addEventListener("click", async e => {
   if (b.dataset.ccopy) navigator.clipboard?.writeText(b.dataset.ccopy).then(() => ctxFlash(b, COPIED_ICON, "Copied", true), () => ctxFlash(b, CLEAR_ICON, "Couldn't copy", false));
   else if (b.dataset.cfocus) {
     b.dataset.busy = "1";
-    const res = await requestFocus(b.dataset.cfocus);
-    ctxFlash(b, res.ok ? COPIED_ICON : CLEAR_ICON, res.ok ? "Shown" : (res.message || res.short), res.ok);
+    const res = await requestFocus(b.dataset.cfocus, surfaceOf(b), !!b.dataset.inApp);
+    ctxFlash(b, res.ok ? COPIED_ICON : CLEAR_ICON, res.ok ? (b.dataset.inApp ? "Opened" : "Shown") : (res.message || res.short), res.ok);
   }
 });
 ctxEl.addEventListener("keydown", e => {
   if (e.key === "Escape") { e.stopPropagation(); closeCtx(true); }
   else if (e.key === "Tab") { e.preventDefault(); closeCtx(true); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { // a menu of several surfaces
+    e.preventDefault();
+    const bs = [...ctxEl.querySelectorAll("button")], i = bs.indexOf(document.activeElement);
+    bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length]?.focus();
+  }
 });
 document.addEventListener("pointerdown", e => { if (!e.target.closest?.("#ctx")) closeCtx(); }, true);
 addEventListener("blur", () => closeCtx());
 addEventListener("resize", () => closeCtx());
 addEventListener("wheel", () => closeCtx(), { passive: true });
 const COPIED_ICON = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 7.25 5.5 10l5.75-6"/></svg>`;
-// How to get back to a session, always shown under its terminal button. kaiusap's `command` is the
-// whole answer: tmux attach, a resume with its cd, or claude attach for a
-// background session. The map shows it as given, with kaiusap's note, and writes only notes of its own
-// when there's no command.
-function getBack(d) {
+// How to get back to a session. kaiusap's `command` is the whole answer: tmux attach, a resume with its cd, or
+// claude attach for a background session. The map shows it as given; kaiusap's note, and the map's own when there's
+// no command, go on the panel's button for the way back, or under the heading when there's no button.
+function getBack(d, quiet = false) {
   if (d.released) return { note: "Released: this handle no longer points to a session, and the session it was on isn't on the map." };
   const held = d.holdsMail ? "It has no handle but still holds open messages: resume it to read or answer them, or mark a message moot from a shell with kaiusap moot <id>." : "";
-  if (d.command) return { cmd: d.command, note: [d.note, held,
+  // Open somewhere already: the way back is a surface, never the row's command (kaiusap gives none then either).
+  if (surfacesOf(d)) return { note: [d.note, held].filter(Boolean).join(" ") };
+  // Beside the panel's Open in Claude button, kaiusap's note ("Open in the Claude desktop app") only repeats it, so
+  // quiet leaves it out of the command's copy button's tooltip.
+  if (d.command) return { cmd: d.command, note: [quiet ? "" : d.note, held,
     d.where === "background" ? "Running in the background: this opens it in this terminal; it keeps running when you leave (← or Ctrl+Z)." : ""].filter(Boolean).join(" ") };
   if (held) return { note: [d.note, held].filter(Boolean).join(" ") };
-  // Outside tmux (or in a desktop app) the way back is the button, and its own note says which.
+  // Outside tmux (or in a desktop app) the way back is the button, and its own note says which (the panel drops
+  // that one, since the button already says it).
   const fwd = bringForward(d);
   return { note: d.note || (d.demo ? "Example data has no real sessions."
     : fwd && (fwd.kind === "app" || d.where === "not_in_tmux") ? fwd.note
@@ -2338,20 +2455,34 @@ function sessionPanel(d) {
   // An attached tmux session has a window already: the terminal button replaces the attach command.
   // Outside tmux the server looks for the session's title in Ghostty; a Codex thread kaiusap can't place
   // ("unknown") may still be open in a terminal when it's reachable.
-  const fwd = bringForward(d);
-  const back = getBack(d);
+  // With surfaces open, a button for each stands in for the one button.
+  // Nothing has it open and the app can reopen it: an Open in button beside the command takes the one button's place.
+  const open = surfacesOf(d), app = !open && inApp(d), fwd = open || app ? null : bringForward(d);
+  const back = getBack(d, !!app);
+  // No line under the buttons: what the note adds to them goes in a button's tooltip instead (the command's copy
+  // button, else the app's, the one button's or each surface's), so the heading keeps its height. The one button's
+  // own note only repeats it, and is dropped. With no button at all the note stays, as the only word on the way back,
+  // in the button row: that row (.getback) is always drawn, holding a button's height even when empty (index.html),
+  // so the heading is as tall with no buttons as with them.
+  const extra = back.note && back.note !== fwd?.note ? back.note : "";
+  const tipOn = back.cmd ? "cmd" : app ? "app" : fwd ? "fwd" : open ? "open" : "", more = t => extra ? `${t} ${extra}` : t;
+  // The command lines (kaiusap's command, or each background or detached tmux surface's attach line) go in a column of their own,
+  // beside the title, status and buttons, so a session with a command is no taller than one without; on a narrow
+  // panel the column drops below them (index.html). Beside them, a line too long for the column trails off with "…"
+  // (clampCmds); stacked, it wraps in full. Either way it shows whole on hover, and its copy button copies all of it.
+  const cmds = (open ? attachLines(open) : "") + (back.cmd ? `<div class="cmd"><code title="${esc(back.cmd)}">${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="${esc(extra ? `Copy. ${extra}` : "Copy")}">${COPY_ICON}</button></div>` : "");
   // A redraw replaces the chevrons; one that had focus gets it back.
   const had = panel.contains(document.activeElement) ? document.activeElement : null;
   const refocus = had?.matches("[data-moons]") ? "[data-moons]" : had?.dataset.moonKids ? `[data-moon-kids="${CSS.escape(had.dataset.moonKids)}"]` : null;
   panel.innerHTML = `
-    <div class="panel-head session-head"><div class="eyebrow">${providerOf(d.provider).name} session</div>
+    <div class="panel-head session-head"><div class="head-main"><div class="eyebrow">${providerOf(d.provider).name} session</div>
       <h2 class="with-mark">${titleBadge(d)}<span>${esc(label(d))}</span></h2>
     <div class="pill-row">${pill(d)}${fwd ? `<button type="button" class="icon" data-focus="${esc(d.id)}" ${fwd.off
-        ? `aria-disabled="true" aria-label="${fwd.text}: unavailable. ${esc(fwd.off)}" title="${esc(fwd.off)}"`
-        : `aria-label="${fwd.text}" title="${fwd.tip("this session")}"`}>
+        ? `aria-disabled="true" aria-label="${fwd.text}: unavailable. ${esc(fwd.off)}" title="${esc(tipOn === "fwd" ? more(fwd.off) : fwd.off)}"`
+        : `aria-label="${fwd.text}" title="${fwd.tip("this session")}${tipOn === "fwd" && extra ? esc(`. ${extra}`) : ""}"`}>
         ${fwd.icon16}</button>` : ""}
       <span class="focus-msg ${focusMsg.get(d.id)?.ok === false ? "bad" : ""}" role="status" title="${esc(focusMsg.get(d.id)?.message || "")}">${esc(focusMsg.get(d.id)?.short || "")}</span></div>
-    <div class="getback">${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
+    <div class="getback">${open ? openInList(d, open, tipOn === "open" ? extra : "") : ""}${app ? inAppButton(app, tipOn === "app" ? extra : "") : ""}${!tipOn && back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>${cmds ? `<div class="head-back">${cmds}</div>` : ""}</div>
     <dl class="kv">
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>
@@ -2418,6 +2549,84 @@ function sessionPanel(d) {
     focusMsg.set(d.id, { ok: false, short: "Not available", message: fwd.off });
     select(selected);
   });
+  panel.querySelector("[data-afocus]")?.addEventListener("click", e => {
+    if (!app.off) return showTerminal(d.id, e.currentTarget, null, true);
+    focusMsg.set(d.id, { ok: false, short: "Not available", message: app.off });
+    select(selected);
+  });
+  panel.querySelectorAll("[data-sfocus]").forEach(b => b.addEventListener("click", e => {
+    const off = b.dataset.off;
+    if (!off) return showTerminal(d.id, e.currentTarget, surfaceOf(b));
+    focusMsg.set(d.id, { ok: false, short: "Not available", message: off });
+    select(selected);
+  }));
+  clampCmds();
+}
+// Beside the title, the command column (.head-back) ends at the bottom of the button row (drawn even with no buttons,
+// a button tall or as tall as its note, so that bottom is always there) and may reach up to the title's top, no
+// further: index.html takes it out of the row's height, and this fits the lines to that space.
+// Each command gets as many whole lines as it needs while they fit; when they don't, a short command keeps its own
+// and the rest share what's left evenly, at least one line each, each clamped one ending in "…".
+// Stacked (a narrow panel) nothing is clamped. Run on each redraw and whenever the panel changes size.
+function clampCmds() {
+  const back = panel.querySelector(".session-head > .head-back"), codes = back ? [...back.querySelectorAll(".cmd code")] : [];
+  if (!codes.length) return;
+  codes.forEach(c => c.style.webkitLineClamp = "");
+  if (getComputedStyle(back.parentElement).display !== "grid") return;
+  // The line height is measured, as one clamped line, since it's "normal" in the CSS; padding and border are a box's own.
+  const cs = getComputedStyle(codes[0]), pv = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const pad = pv + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth), gap = parseFloat(getComputedStyle(back).rowGap) || 0;
+  const need = codes.map(c => c.scrollHeight - pv);
+  codes[0].style.webkitLineClamp = "1";
+  const lh = codes[0].clientHeight - pv;
+  codes[0].style.webkitLineClamp = "";
+  if (!(lh > 0)) return;
+  need.forEach((h, i) => need[i] = Math.max(1, Math.round(h / lh)));
+  const top = back.parentElement.querySelector("h2")?.getBoundingClientRect().top ?? back.getBoundingClientRect().top;
+  let left = Math.floor((back.getBoundingClientRect().bottom - top - gap * (codes.length - 1) - pad * codes.length) / lh);
+  // Shortest first: each takes what it needs while that's within an even share of what's left; from the first that
+  // isn't, the rest are all clamped to that same share, so the clamped boxes match.
+  const give = new Array(codes.length);
+  let share = 0;
+  need.map((n, i) => i).sort((a, b) => need[a] - need[b]).forEach((i, k, all) => {
+    share ||= need[i] > Math.floor(left / (all.length - k)) ? Math.max(1, Math.floor(left / (all.length - k))) : 0;
+    give[i] = share || need[i];
+    left -= give[i];
+  });
+  codes.forEach((c, i) => { if (give[i] < need[i]) c.style.webkitLineClamp = String(give[i]); });
+}
+new ResizeObserver(() => clampCmds()).observe(panel);
+document.fonts?.ready.then(() => clampCmds());
+// Every surface running the session, oldest first, each a button to it, with no label above them: the buttons say
+// where. One in the background, or in a detached tmux session, is shown but isn't a button: its command, when it has
+// one, is in the command column beside the row. The result of a
+// focus shows beside the status pill, as the one button's does. `extra`, the session's note when no command line
+// carries it, ends each tooltip.
+function openInList(d, open, extra = "") {
+  const tip = t => esc(extra ? `${t} ${extra}` : t);
+  return `<div class="open-in"><div class="surfaces">${open.map(s => {
+    const look = surfaceLook(s), at = s.process_started_at ? `, since ${new Date(s.process_started_at).toLocaleString()}` : "";
+    // A windowless surface's way back is its command beside the row, so here it's named, not a second copy button.
+    if (!look.go) return `<span class="surface" title="${tip(look.note)}">${look.icon14 || ""}${look.icon14 ? `<span>${look.text}</span>` : look.text}</span>`;
+    const off = surfaceOff(s);
+    // look.text is escaped already, so the title is built from parts: escape the rest, not it twice.
+    return `<button type="button" data-sfocus data-surface="${surfaceRef(s)}" ${off
+      ? `aria-disabled="true" data-off="${esc(off)}" title="${tip(off)}"` : `title="Bring this session forward in ${look.text}${esc(at)}${extra ? esc(`. ${extra}`) : ""}"`}>${look.icon14}<span>${look.text}</span></button>`;
+  }).join("")}</div></div>`;
+}
+// The app a session nothing has open can be reopened in, as a button in the surface buttons' style; the command
+// sits beside it. `extra`, the session's note when there's no command line to carry it, ends its tooltip.
+function inAppButton(a, extra = "") {
+  return `<div class="open-in"><div class="surfaces"><button type="button" data-afocus ${a.off
+    ? `aria-disabled="true" title="${esc(extra ? `${a.off} ${extra}` : a.off)}"` : `title="${a.tip("this session")}${extra ? esc(`. ${extra}`) : ""}"`}>${HOST_ICON_14}<span>${a.text}</span></button></div></div>`;
+}
+// A surface's own attach command, as the copyable line the map shows for kaiusap's command: kaiusap's, not built.
+// One in the background has claude attach; a tmux surface has tmux attach, except one a terminal is attached to
+// (attached true): its button brings that terminal forward, so the map doesn't also offer a second way in. Detached
+// (false) and unknown (null) keep the line. Each command once, oldest surface's first.
+function attachLines(open) {
+  const cmds = [...new Set(open.filter(s => s.command && (s.kind === "background" || (s.tmux_pane && s.tmux_pane.attached !== true))).map(s => s.command))];
+  return cmds.map(c => `<div class="cmd"><code title="${esc(c)}">${esc(c)}</code><button type="button" class="icon" data-copy="${esc(c)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>`).join("");
 }
 // One word per state, so every pill in a thread list is the same width; the full state is on hover.
 function msgPill(m) {
@@ -3663,6 +3872,8 @@ function onState(s) {
   showAbout(s);
   checkUpdated(s);
   noFocus = s.focus_unavailable || null;
+  noApp = "app_unavailable" in s ? s.app_unavailable || null : noFocus;
+  appByLink = s.app_by_link === true;
   if (s.demo) { if (es) es.close(); es = null; return enterDemo(); }
   if (!layoutLoaded) { layoutLoaded = true; layout = loadLayout(); restoreZoom(); }
   lastUpdate = s.updated;
