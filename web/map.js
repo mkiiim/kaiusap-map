@@ -2486,8 +2486,10 @@ function inAppButton(a) {
     ? `aria-disabled="true" title="${esc(a.off)}"` : `title="${a.tip("this session")}"`}>${HOST_ICON_14}<span>${a.text}</span></button></div></div>`;
 }
 // A tmux surface's own attach command, as the copyable line the map shows for kaiusap's command: kaiusap's, not built.
+// None for a tmux session a terminal is attached to (attached true): its button brings that terminal forward, so the
+// map doesn't also offer a second way in. Detached (false) and unknown (null) keep the line.
 function attachLines(open) {
-  const cmds = [...new Set(open.filter(s => s.tmux_pane && s.command).map(s => s.command))];
+  const cmds = [...new Set(open.filter(s => s.tmux_pane && s.command && s.tmux_pane.attached !== true).map(s => s.command))];
   return cmds.map(c => `<div class="cmd"><code>${esc(c)}</code><button type="button" class="icon" data-copy="${esc(c)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>`).join("");
 }
 // One word per state, so every pill in a thread list is the same width; the full state is on hover.

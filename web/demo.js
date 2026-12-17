@@ -28,7 +28,8 @@ window.kaiusapDemo = () => {
   // The processes running some of the sessions, in the shape of kaiusap's `surfaces`, started `h` hours before the page
   // opened; the rest have none listed, as with an older kaiusap. Each surface's tmux_pane and host are its own: an app
   // still running a session last started in a terminal gives an app surface while the row's hosts is empty (trade-claude).
-  // relay's tmux session has a terminal attached; atlas-impl's has none, so the map offers only its attach line.
+  // relay's tmux session has a terminal attached, so the map offers its button and not its attach line; atlas-impl's
+  // has none, so the map offers only its attach line.
   const pane = { tmux_session: "relay", attached: true, trusted: true };
   const implPane = { tmux_session: "atlas-impl", attached: false, trusted: true };
   const claudeApp = { kind: "app", app_id: "com.anthropic.claudefordesktop", name: "Claude", link: null, link_opens: null };
