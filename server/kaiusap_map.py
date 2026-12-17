@@ -754,10 +754,12 @@ def write_settings(text):
         raise
 
 
-# The file the map writes when there's none yet: every setting, at the built-in values, so there's something to edit.
+# The file the map writes when there's none yet: [waves] tuning, then every other setting at its built-in value,
+# commented out, so there's something to edit and the built-in values still reach you when they change.
 SETTINGS_STARTER_HEADER = (
-    "# kaiusap-map settings. The map wrote this file with its built-in values; edit it, then reload the map.\n"
-    "# A value you delete, or one the map can't use, falls back to the built-in one.\n"
+    "# kaiusap-map settings. The map wrote this file with its built-in values, commented out; to change one, remove\n"
+    "# the # in front of it and of its table's header, edit it, then reload the map. A value left commented out, or\n"
+    "# one the map can't use, falls back to the built-in one, which can change when the map is updated.\n"
     "#\n"
     "# [waves] tuning = true shows the waves' tuning sliders under Waves in View options. Moving one rewrites this\n"
     "# file, so comments added here don't survive that.\n"
@@ -768,19 +770,47 @@ SETTINGS_STARTER_HEADER = (
     "#   fade      map px a wave travels before it's gone\n"
     "#   strength  how strongly it's drawn\n\n")
 
+# What older maps (0.3.10 to 0.5.6) wrote as the starter file, as tomllib reads it: every value set, at the built-in
+# values of the time. A file that still reads exactly so was never edited, and is replaced by today's starter.
+OLD_STARTER = {"waves": {"tuning": False,
+                         "water": {"light": {"every": 1.7, "speed": 50, "fade": 150, "strength": 0.5},
+                                   "dark": {"every": 1.7, "speed": 50, "fade": 150, "strength": 2.45}},
+                         "rings": {"light": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.07},
+                                   "dark": {"every": 0.9, "speed": 45, "fade": 125, "strength": 0.36}}}}
+
+
+def settings_starter():
+    """The starter file's text: the header, [waves] tuning = false, then each look and theme's table commented out."""
+    body = toml_dumps({"waves": {"tuning": False}})
+    for look, themes in WAVE_DEFAULTS.items():
+        for theme, values in themes.items():
+            table = toml_dumps({"waves": {look: {theme: values}}})
+            body += "\n" + "".join(f"# {line}\n" for line in table.splitlines())
+    return SETTINGS_STARTER_HEADER + body
+
 
 def create_settings():
-    """Write the starter file when there's no settings file yet. Returns its path when it wrote one, else None; a
-    file it can't write is a warning, never a reason not to start."""
-    if settings_file().exists():
-        return None
+    """Write the starter file when there's no settings file yet, or replace one an older map wrote that was never
+    edited. Returns (path, "created" or "updated") when it wrote one, else None; a file it can't write is a warning,
+    never a reason not to start."""
+    path = settings_file()
     with _settings_lock:
+        if path.exists():
+            try:
+                with open(path, "rb") as f:
+                    if tomllib.load(f) != OLD_STARTER:
+                        return None
+            except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+                return None
+            done = "updated"
+        else:
+            done = "created"
         try:
-            write_settings(SETTINGS_STARTER_HEADER + toml_dumps({"waves": {"tuning": False, **WAVE_DEFAULTS}}))
+            write_settings(settings_starter())
         except OSError as e:
-            print(f"kaiusap-map: couldn't create {settings_file()}: {e}", file=sys.stderr, flush=True)
+            print(f"kaiusap-map: couldn't {done[:-1]} {path}: {e}", file=sys.stderr, flush=True)
             return None
-    return settings_file()
+    return path, done
 
 
 def machine_name():
@@ -1257,7 +1287,8 @@ def main():
     if not args.demo:
         made = create_settings()
         if made:
-            print(f"kaiusap-map: created {made}, with the built-in settings", flush=True)
+            path, done = made
+            print(f"kaiusap-map: {done} {path}, with the built-in settings commented out", flush=True)
 
     hub = Hub(exe, max(1.0, args.interval), args.demo)
     handler = make_handler(hub, args.port, names)
