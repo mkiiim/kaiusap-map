@@ -2216,7 +2216,7 @@ document.addEventListener("click", async e => {
   }
 });
 // Right-click on a session (desktop): a one-item menu with the same action as its list rows. Show in terminal when its
-// window can come forward; else copy kaiusap's command; else the copy item, unavailable, with the reason under it.
+// window can come forward; else copy kaiusap's command; else the copy item, unavailable, with the reason beside it.
 // With surfaces open, one item for each that has a window instead.
 // Shift+F10 or the menu key on a focused session opens it there.
 const ctxEl = document.getElementById("ctx"), ctxStatus = document.getElementById("ctx-status");
@@ -2228,10 +2228,10 @@ function openCtx(d, e) {
   ctxEl.innerHTML = open ? surfaceItems(d, open) : a ? inAppItems(d, a) : !back
     ? `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}">${fwd.icon14}<span class="ctx-text">${fwd.text}</span></button>`
     : fwd && !back.cmd
-      ? `<button type="button" role="menuitem" aria-disabled="true">${fwd.icon14}<span class="ctx-text">${fwd.text}<small>${esc(fwd.off)}</small></span></button>`
+      ? `<button type="button" role="menuitem" aria-disabled="true" title="${esc(fwd.off)}">${fwd.icon14}<span class="ctx-text">${fwd.text}<small>${esc(fwd.off)}</small></span></button>`
     : back.cmd
       ? `<button type="button" role="menuitem" data-ccopy="${esc(back.cmd)}" title="${esc(back.cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(back.cmd)}</code></span></button>`
-      : `<button type="button" role="menuitem" aria-disabled="true">${COPY_ICON}<span class="ctx-text">No command to copy<small>${esc(back.note || "There's no command to get back to this session.")}</small></span></button>`;
+      : (n => `<button type="button" role="menuitem" aria-disabled="true" title="${n}">${COPY_ICON}<span class="ctx-text">No command to copy<small>${n}</small></span></button>`)(esc(back.note || "There's no command to get back to this session."));
   ctxEl.setAttribute("aria-label", `${label(d)}`);
   ctxFrom = e.currentTarget;
   ctxEl.hidden = false;
@@ -2247,7 +2247,7 @@ function openCtx(d, e) {
 function inAppItems(d, a) {
   const cmd = getBack(d).cmd;
   return (a.off
-    ? `<button type="button" role="menuitem" aria-disabled="true">${HOST_ICON_14}<span class="ctx-text">${a.text}<small>${esc(a.off)}</small></span></button>`
+    ? `<button type="button" role="menuitem" aria-disabled="true" title="${esc(a.off)}">${HOST_ICON_14}<span class="ctx-text">${a.text}<small>${esc(a.off)}</small></span></button>`
     : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-in-app="1">${HOST_ICON_14}<span class="ctx-text">${a.text}</span></button>`)
     + (cmd ? `<button type="button" role="menuitem" data-ccopy="${esc(cmd)}" title="${esc(cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(cmd)}</code></span></button>` : "");
 }
@@ -2257,10 +2257,10 @@ function surfaceItems(d, open) {
   const go = open.filter(s => surfaceLook(s).go), copy = c => `<button type="button" role="menuitem" data-ccopy="${esc(c)}" title="${esc(c)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(c)}</code></span></button>`;
   const cmd = !go.length && attachCmd(open);
   if (cmd) return copy(cmd);
-  if (!go.length) { const look = surfaceLook(open[0]); return `<button type="button" role="menuitem" aria-disabled="true">${look.icon14 || TERM_ICON_14}<span class="ctx-text">${look.text}<small>${esc(look.note)}</small></span></button>`; }
+  if (!go.length) { const look = surfaceLook(open[0]); return `<button type="button" role="menuitem" aria-disabled="true" title="${esc(look.note)}">${look.icon14 || TERM_ICON_14}<span class="ctx-text">${look.text}<small>${esc(look.note)}</small></span></button>`; }
   const tmuxCmds = [...new Set(open.filter(s => detachedPane(s) && s.command).map(s => s.command))];
   return go.map(s => { const look = surfaceLook(s), off = surfaceOff(s); return off
-    ? `<button type="button" role="menuitem" aria-disabled="true">${look.icon14}<span class="ctx-text">Show in ${look.text}<small>${esc(off)}</small></span></button>`
+    ? `<button type="button" role="menuitem" aria-disabled="true" title="${esc(off)}">${look.icon14}<span class="ctx-text">Show in ${look.text}<small>${esc(off)}</small></span></button>`
     : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-surface="${surfaceRef(s)}">${look.icon14}<span class="ctx-text">Show in ${look.text}</span></button>`; }).join("")
     + tmuxCmds.map(copy).join("");
 }
@@ -2275,7 +2275,8 @@ function closeCtx(back = false) {
 // also said through #ctx-status, a live region that's always in the page, so a screen reader announces it. Opening
 // or closing a menu cancels a pending close, so it can't close the next one.
 function ctxFlash(b, icon, text, close) {
-  b.innerHTML = `${icon}<span class="ctx-text">${esc(text)}</span>`;
+  b.innerHTML = `${icon}<span class="ctx-text ctx-flash">${esc(text)}</span>`;
+  b.title = text;
   ctxStatus.textContent = text;
   if (close) ctxTimer = setTimeout(() => closeCtx(), 700);
 }

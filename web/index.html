@@ -98,17 +98,19 @@ button.icon { padding: 6px 7px; }
 @media not (any-pointer: fine) { .menu .fine { display: none; } } /* no wheel or trackpad: a touch screen alone, not an iPad with a trackpad */
 @media (pointer: coarse) and (max-width: 760px) { #filter-label { display: none !important; } }
 /* Right-click on a session: one item (one per surface it has open), at the pointer, over everything. */
-.ctx { position: fixed; z-index: 40; min-width: 180px; max-width: 320px; padding: 4px;
+.ctx { position: fixed; z-index: 40; min-width: 180px; max-width: min(320px, calc(100vw - 16px)); padding: 4px;
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
 .ctx[hidden] { display: none; }
-.ctx button { width: 100%; border: 0; border-radius: var(--radius-sm); padding: 6px 8px; gap: 8px; align-items: flex-start; text-align: left; }
-.ctx button > svg { flex: none; margin-top: 2px; color: var(--color-text-mid); }
+.ctx button { display: flex; width: 100%; border: 0; border-radius: var(--radius-sm); padding: 6px 8px; gap: 8px; align-items: center; text-align: left; }
+.ctx button > svg { flex: none; color: var(--color-text-mid); }
 .ctx button:hover:not([aria-disabled="true"]), .ctx button:focus-visible { background: var(--color-primary-light); outline: none; }
 .ctx button:hover:not([aria-disabled="true"]) > svg { color: var(--color-primary); }
 .ctx button[aria-disabled="true"] { color: var(--color-text-mid); cursor: default; }
-.ctx-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ctx-text code, .ctx-text small { font: 400 0.7rem var(--font-mono); color: var(--color-text-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx-text small { font-family: var(--font-body); white-space: normal; }
+/* Every item is one line: the command or note sits beside the label, cut short with an ellipsis (the item's tooltip has it whole). */
+.ctx-text { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.ctx-text code, .ctx-text small { flex: 0 1 auto; min-width: 0; font: 400 0.7rem var(--font-mono); color: var(--color-text-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-text small { font-family: var(--font-body); }
+.ctx-text.ctx-flash { display: block; overflow: hidden; text-overflow: ellipsis; }
 /* Map controls (2026-12-08): one control height, 28px, and --target-min on a touch screen. */
 :root { --ctl-h: 28px; }
 @media (pointer: coarse) { :root { --ctl-h: var(--target-min); } }
