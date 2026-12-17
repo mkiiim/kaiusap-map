@@ -150,7 +150,7 @@ The panel on the right shows what you've selected. With nothing selected, it sho
 **A session's panel**, when you select its circle, is about that one session:
 
 - Its status, such as idle, turn running, or what it's waiting for, and a **Show in terminal** button when its window can come forward (Show in Claude for a session in the Claude desktop app).
-- How to get back to it: its command, with a copy button. When kAIusap lists where the session is open (each terminal, tmux session or Claude desktop app running it), an **Open in** list takes the command's place, with a button for each. One running in the background has no window to bring forward, so its button copies the command that attaches to it, when kAIusap gives one; one in tmux keeps its attach command, with a copy button.
+- How to get back to it: its command, with a copy button. When kAIusap lists where the session is open (each terminal, tmux session or Claude desktop app running it), an **Open in** list takes the command's place, with a button for each that brings that one forward: its tmux session, its Terminal.app tab or Ghostty split, or the Claude app on the session (if it has closed since the map last updated, the button says it's no longer open there). One running in the background has no window to bring forward, so its button copies the command that attaches to it, when kAIusap gives one; one in tmux keeps its attach command, with a copy button.
 - Its handle, name, folder, where it runs (in tmux, outside tmux, or in an app such as Claude), unread count, and whether it owes a reply.
 - Its session, with a button that copies the session id.
 - The harness and version it's running, and how much of its context it has used.

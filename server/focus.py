@@ -103,6 +103,9 @@ class Backend:
     label = ""
     titles = False
     opens = False
+    # The macOS app bundle's name ("Terminal" for Terminal.app), so a surface's terminal app, found above its
+    # process, picks its backend.
+    bundle = None
     # The sentence after "<OS> didn't allow the map server to control <apps>."
     os_name = ""
     permission_help = ""
@@ -118,6 +121,10 @@ class Backend:
     def focus_titled(self, node):
         """Bring forward the one split titled with this session (only when `titles`)."""
         return "none"
+
+    def focus_tty(self, tty):
+        """Bring forward the tab whose tty this is; None when this app can't find a tab by its tty."""
+        return None
 
     def focus_session(self, node):
         """Bring forward the app hosting this session, on that session (only when `opens`). Answer
@@ -202,7 +209,7 @@ GHOSTTY_ID = re.compile(r"^[0-9A-Fa-f-]{36}$")
 
 
 class GhosttyMac(MacBackend):
-    label, process, titles = "Ghostty", "ghostty", True
+    label, process, titles, bundle = "Ghostty", "ghostty", True, "Ghostty"
 
     def focus_tmux(self, tmux):
         return osa(GHOSTTY_FOCUS, tmux.name)
@@ -239,12 +246,15 @@ end run
 
 
 class TerminalMac(MacBackend):
-    label, process = "Terminal", "Terminal"
+    label, process, bundle = "Terminal", "Terminal", "Terminal"
+
+    def focus_tty(self, tty):
+        return osa(TERMINAL_FOCUS, tty)
 
     def focus_tmux(self, tmux):
         failed = None
         for tty in tmux.client_ttys:
-            r = osa(TERMINAL_FOCUS, tty)
+            r = self.focus_tty(tty)
             if r in ("ok", "denied"):
                 return r
             if r.startswith("error:"):
@@ -387,6 +397,11 @@ def focus_terminal(node, backends=None):
     names = attached_tmux_sessions(node)
     if not names:
         return focus_outside_tmux(node, backends)
+    return focus_tmux_sessions(names, backends)
+
+
+def focus_tmux_sessions(names, backends):
+    """Bring forward a terminal showing the first of these attached tmux sessions that one shows."""
     refused, errors = [], []
     for name in names:
         tmux = TmuxSession(name)
@@ -455,3 +470,124 @@ def focus_outside_tmux(node, backends):
             if node.get("provider") == "codex" else "")
     return False, "No window found", (f"No {apps} split is titled with {label}. Outside tmux the map finds a session only "
                                       f"in {apps}, by its title.{hint}")
+
+
+# ---------- one surface ----------
+# kaiusap lists each live process running a Claude session as a surface (SPEC §6.11): the Claude desktop app's
+# ("app"), a terminal's ("terminal", maybe in a tmux pane), or one in the background. The page names the one
+# clicked by its pid and start time; the server finds it in a row it has just re-read, never in what the page sent.
+
+def surface_ref(v):
+    """The page's surface as (pid, process_started_at); None when it sent none (the old way), and False when what
+    it sent can't name a process, which then matches none."""
+    if not isinstance(v, dict):
+        return None
+    pid, at = v.get("pid"), v.get("process_started_at")
+    if type(pid) is not int or pid <= 0 or not (at is None or (isinstance(at, str) and len(at) <= 40)):
+        return False
+    return pid, at
+
+
+def find_surface(node, ref):
+    """The node's surface with the same pid and start time, or None. A pid alone could be a later process."""
+    pid, at = ref
+    return next((s for s in node.get("surfaces") or [] if isinstance(s, dict)
+                 and type(s.get("pid")) is int and s["pid"] == pid and s.get("process_started_at") == at), None)
+
+
+# A macOS app's outermost bundle in a program's path: "Visual Studio Code" for one of its helpers.
+APP_BUNDLE = re.compile(r"^.*?/([^/]+)\.app/")
+
+
+def terminal_app(pid):
+    """The name of the app whose process the terminal process `pid` runs under ("Terminal", "Ghostty", "iTerm"),
+    from one `ps` read of every process's parent and program; None when no app is found above it. The process
+    itself is skipped: Claude's own binary can sit in a bundle of its own."""
+    p = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=5)
+    if p.returncode != 0:
+        return None
+    rows = {}
+    for line in p.stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            rows[int(parts[0])] = (int(parts[1]), parts[2])
+    current = rows.get(pid, (None,))[0]
+    for _ in range(64):
+        if current is None or current <= 1 or current not in rows:
+            return None
+        parent, program = rows[current]
+        m = APP_BUNDLE.match(program)
+        if m:
+            return m.group(1)
+        current = parent
+    return None
+
+
+GONE = (False, "No longer open there", "That process has ended or restarted since the map last updated. "
+        "The map shows where it's open now in a moment; try again from there.")
+
+
+def focus_surface(node, surface, backends=None):
+    """Bring forward the one surface the page picked, as (pid, process_started_at), from the node's surfaces as
+    kaiusap gives them now. Returns (ok, short, message, reason): reason is "surface_gone" when that process is
+    no longer among them, else None. A node whose surfaces kaiusap can't tell now goes the old way."""
+    backends = BACKENDS if backends is None else backends
+    if node.get("surfaces") is None:
+        return (*focus_terminal(node, backends), None)
+    s = find_surface(node, surface) if surface else None
+    if not s:
+        return (*GONE, "surface_gone")
+    return (*surface_answer(node, s, backends), None)
+
+
+def surface_answer(node, s, backends):
+    label = node.get("name") or node.get("session_id") or "this session"
+    kind = s.get("kind")
+    if kind == "background":
+        return False, "In the background", ("Running in the background: there's no window to bring forward. "
+                                            "Its command attaches to it in a terminal.")
+    if not backends:
+        return unavailable()
+    if kind == "app":
+        hosted = focus_host({**node, "hosts": [s.get("host")]}, backends)
+        return hosted or (False, "No window found", f"The map can't open the app running {label}.")
+    if kind != "terminal":
+        return False, "No window found", f"The map doesn't know how to bring forward {label} there."
+    pane = s.get("tmux_pane")
+    if isinstance(pane, dict):
+        name = pane.get("tmux_session")
+        if not (isinstance(name, str) and TMUX_NAME.match(name)):
+            return False, "No window found", f"The map can't use tmux session name {name!r}."
+        if not pane.get("attached"):
+            return False, "Not attached", f"No terminal is attached to tmux session {name}. Its command attaches to it."
+        return focus_tmux_sessions([name], backends)
+    return focus_terminal_app(node, s, backends, label)
+
+
+def focus_terminal_app(node, s, backends, label):
+    """A terminal surface outside tmux: the terminal app found above its process, then its tab by tty (Terminal)
+    or its split by title (Ghostty)."""
+    app = terminal_app(s["pid"])
+    if not app:
+        return False, "No window found", f"The map couldn't tell which terminal app runs {label}."
+    b = next((b for b in backends if b.bundle == app), None)
+    if not b:
+        return False, "Not supported", f"{label} is open in {app}, which the map can't bring forward. Switch to {app} yourself."
+    if not b.available():
+        return False, "No window found", f"{label} is open in {b.label}, but {b.label} isn't running."
+    tty = s.get("tty")
+    r = b.focus_tty(tty) if isinstance(tty, str) and TTY.match(tty) else None
+    where = f"tab is on {tty}"
+    if r is None:
+        if not b.titles:
+            return False, "No window found", f"The map can find {label}'s {b.label} window only by its tty, which kaiusap didn't give."
+        r, where = b.focus_titled(node), f"split is titled with {label}"
+    if r == "ok":
+        return True, f"Shown in {b.label}", f"Brought {b.label}'s {label} to the front."
+    if r == "denied":
+        return denied([b])
+    if r == "several":
+        return False, "Several windows", f"More than one {b.label} split is titled {label}, so the map won't guess which."
+    if r.startswith("error:"):
+        return failed(b, r)
+    return False, "No window found", f"No {b.label} {where}."

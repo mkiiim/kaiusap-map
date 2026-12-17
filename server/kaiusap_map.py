@@ -12,8 +12,9 @@ Polls only while at least one page is connected.
 Three actions besides reading. POST /api/focus brings a session's terminal
 window to the front (focus.py: Ghostty or Terminal.app, on macOS), for a
 session kaiusap reports in an attached tmux session, or outside tmux in a
-titled Ghostty split. It never touches kaiusap, and changes nothing in tmux:
-it only lists clients. POST /api/layout saves where the map's sessions sit
+titled Ghostty split; given one of the session's surfaces, to that one (its
+tmux session, its Terminal tab or Ghostty split, or its app). It never touches
+kaiusap, and changes nothing in tmux: it only lists clients. POST /api/layout saves where the map's sessions sit
 and which are pinned, one layout for desktops and one for phones, in
 layouts.json in the server's state folder; pin changes go on to the other
 open maps with the same layout. POST /api/settings/waves saves the ocean
@@ -922,8 +923,11 @@ def make_handler(hub, port, names=()):
                 n = int(self.headers.get("Content-Length") or 0)
                 req = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
                 node_id = str(req.get("id", ""))
-            except (ValueError, json.JSONDecodeError):
+                # The surface the page picked, if any: found again in the re-read row, never taken as sent.
+                surface = focus.surface_ref(req.get("surface"))
+            except (ValueError, json.JSONDecodeError, AttributeError):
                 return self.send_error(HTTPStatus.BAD_REQUEST)
+            reason = None
             if hub.demo:
                 ok, short, msg = False, "Example data", "Example data has no real terminals."
             else:
@@ -936,11 +940,14 @@ def make_handler(hub, port, names=()):
                                   if node and s.get("session_key") == node.get("session_key")), None)
                     if not fresh:
                         ok, short, msg = False, "Session closed", "kaiusap doesn't report that session as open any more."
-                    else:
+                    elif surface is None:
                         ok, short, msg = focus.focus_terminal(fresh)
+                    else:
+                        ok, short, msg, reason = focus.focus_surface(fresh, surface)
                 except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as e:
                     ok, short, msg = False, "Failed", f"Couldn't reach the terminal: {e}"
-            self.body(json.dumps({"ok": ok, "short": short, "message": msg}).encode(), "application/json")
+            answer = {"ok": ok, "short": short, "message": msg, **({"reason": reason} if reason else {})}
+            self.body(json.dumps(answer).encode(), "application/json")
 
         def save_layout(self):
             # {"key": "desktop", "tab": "<page id>", "units": "px", "nodes": {id: {x, y, pinned}}}: only the
