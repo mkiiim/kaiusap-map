@@ -1961,10 +1961,11 @@ panel.addEventListener("click", e => {
   const c = e.target.closest("[data-copy]");
   if (c) {
     // Each copy button names what it copies (data-label); the command's says "Copy command".
-    const label = c.dataset.label || "Copy command", title = c.title;
+    // One with words beside its glyph (a background surface in Open in) says Copied in their place.
+    const label = c.dataset.label || "Copy command", title = c.title, was = c.innerHTML, words = c.querySelector("span");
     navigator.clipboard?.writeText(c.dataset.copy).then(() => {
-      c.innerHTML = COPIED_ICON; c.title = "Copied"; c.setAttribute("aria-label", "Copied");
-      setTimeout(() => { c.innerHTML = COPY_ICON; c.title = title; c.setAttribute("aria-label", label); }, 1200);
+      c.innerHTML = words ? `${COPIED_ICON}<span>Copied</span>` : COPIED_ICON; c.title = "Copied"; c.setAttribute("aria-label", "Copied");
+      setTimeout(() => { c.innerHTML = words ? was : COPY_ICON; c.title = title; c.setAttribute("aria-label", label); }, 1200);
     }, () => {});
     return;
   }
@@ -2047,7 +2048,9 @@ function bringForwardHere(d) {
 function focusable(d) { return !!bringForward(d); }
 // The live processes running a session, from kaiusap's `surfaces` (in no set order), oldest first. Null when there
 // are none, or kaiusap can't tell (an older kaiusap, a Codex or OpenCode session): every place then goes on as before.
-// While one is open, each is its own way back and the map offers no command: running it would start a second process.
+// While one is open, each is its own way back and the map offers no command that starts a process: only a surface's
+// own `command`, which attaches to it (claude attach for one in the background, tmux attach for a tmux pane).
+// A surface's tmux_pane and host are its own, and complete: never looked up in the row's tmux_panes or hosts.
 // process_started_at is UTC to the second, so its text sorts as its time; an unknown start counts as the oldest.
 const startOf = s => s.process_started_at || "";
 function surfacesOf(d) {
@@ -2056,9 +2059,11 @@ function surfacesOf(d) {
   return list.length ? list : null;
 }
 // A surface's words (escaped, for HTML) and glyph. One in the background has no window to bring forward, so it's
-// shown but never a target.
+// never a target: its command, when it has one, is copied instead.
 function surfaceLook(s) {
-  if (s.kind === "background") return { text: "Background", icon14: null, go: false, note: "Running in the background: there's no window to bring forward." };
+  if (s.kind === "background") return { text: "Background", icon14: null, go: false, note: s.command
+    ? "Running in the background: there's no window to bring forward, but its command attaches to it in a terminal."
+    : "Running in the background: there's no window to bring forward." };
   if (s.kind === "app") return { text: esc(s.host?.name || "its app"), icon14: HOST_ICON_14, go: true };
   if (s.tmux_pane?.tmux_session) return { text: `tmux ${esc(s.tmux_pane.tmux_session)}`, icon14: TERM_ICON_14, go: true };
   return { text: `Terminal${s.tty ? " " + esc(s.tty.replace(/^\/dev\//, "")) : ""}`, icon14: TERM_ICON_14, go: true };
@@ -2068,6 +2073,8 @@ const surfaceRef = s => esc(JSON.stringify({ pid: s.pid ?? null, process_started
 const surfaceOf = el => { try { return el.dataset.surface ? JSON.parse(el.dataset.surface) : null; } catch (e) { return null; } };
 // The one place a single button goes (a session row): the newest surface with a window.
 const newestSurface = list => list.filter(s => s.kind !== "background").at(-1) || null;
+// The way back when no surface has a window: the newest background surface's command, which attaches to it.
+const attachCmd = list => list.filter(s => s.kind === "background" && s.command).at(-1)?.command || null;
 async function requestFocus(id, surface = null) {
   let res;
   try {
@@ -2119,8 +2126,11 @@ function rowAct(n) {
 }
 // A session with surfaces open: the button goes to the newest with a window, and says how many are open when it's
 // one of several (the panel and the right-click menu list them all). Greyed out, with the reason, when the server
-// can't bring windows forward or every surface is in the background.
+// can't bring windows forward or every surface is in the background; every one in the background, and one with a
+// command, copies that command.
 function surfaceRowAct(n, open, name) {
+  const cmd = !newestSurface(open) && attachCmd(open);
+  if (cmd) return `<button type="button" class="icon row-act" data-rcopy="${esc(cmd)}" aria-label="Copy ${name}'s command" title="Copy: ${esc(cmd)}">${COPY_ICON}</button>`;
   const s = newestSurface(open), look = s && surfaceLook(s), why = !s ? surfaceLook(open[0]).note : noFocus;
   const of = open.length > 1 ? ` (the newest of ${open.length} open)` : "";
   if (why) return `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(why)}" aria-label="Show ${name}: unavailable. ${esc(why)}" title="${esc(why)}">${look?.icon14 || TERM_ICON_14}</button>`;
@@ -2192,7 +2202,8 @@ function openCtx(d, e) {
   ctxEl.querySelector("button").focus({ preventScroll: true });
 }
 function surfaceItems(d, open) {
-  const go = open.filter(s => surfaceLook(s).go);
+  const go = open.filter(s => surfaceLook(s).go), cmd = !go.length && attachCmd(open);
+  if (cmd) return `<button type="button" role="menuitem" data-ccopy="${esc(cmd)}" title="${esc(cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(cmd)}</code></span></button>`;
   if (!go.length) return `<button type="button" role="menuitem" aria-disabled="true">${TERM_ICON_14}<span class="ctx-text">Background<small>${esc(surfaceLook(open[0]).note)}</small></span></button>`;
   return go.map(s => { const look = surfaceLook(s); return noFocus
     ? `<button type="button" role="menuitem" aria-disabled="true">${look.icon14}<span class="ctx-text">Show in ${look.text}<small>${esc(noFocus)}</small></span></button>`
@@ -2244,7 +2255,7 @@ const COPIED_ICON = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden
 function getBack(d) {
   if (d.released) return { note: "Released: this handle no longer points to a session, and the session it was on isn't on the map." };
   const held = d.holdsMail ? "It has no handle but still holds open messages: resume it to read or answer them, or mark a message moot from a shell with kaiusap moot <id>." : "";
-  // Open somewhere already: the way back is a surface, never a command (kaiusap gives none then either).
+  // Open somewhere already: the way back is a surface, never the row's command (kaiusap gives none then either).
   if (surfacesOf(d)) return { note: [d.note, held].filter(Boolean).join(" ") };
   if (d.command) return { cmd: d.command, note: [d.note, held,
     d.where === "background" ? "Running in the background: this opens it in this terminal; it keeps running when you leave (← or Ctrl+Z)." : ""].filter(Boolean).join(" ") };
@@ -2318,7 +2329,7 @@ function sessionPanel(d) {
         : `aria-label="${fwd.text}" title="${fwd.tip("this session")}"`}>
         ${fwd.icon16}</button>` : ""}
       <span class="focus-msg ${focusMsg.get(d.id)?.ok === false ? "bad" : ""}" role="status" title="${esc(focusMsg.get(d.id)?.message || "")}">${esc(focusMsg.get(d.id)?.short || "")}</span></div>
-    <div class="getback">${open ? openInList(d, open) : ""}${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
+    <div class="getback">${open ? openInList(d, open) + attachLines(open) : ""}${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
     <dl class="kv">
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>
@@ -2391,15 +2402,21 @@ function sessionPanel(d) {
     select(selected);
   }));
 }
-// Every surface running the session, oldest first, each a button to it; one in the background is shown, not a button.
-// The result of a click shows beside the status pill, as the one button's does.
+// Every surface running the session, oldest first, each a button to it. One in the background copies its command,
+// or, with none, is shown but isn't a button. The result of a focus shows beside the status pill, as the one button's does.
 function openInList(d, open) {
   return `<div class="open-in"><div class="eyebrow">Open in</div><div class="surfaces">${open.map(s => {
     const look = surfaceLook(s), at = s.process_started_at ? `, since ${esc(new Date(s.process_started_at).toLocaleString())}` : "";
+    if (!look.go && s.command) return `<button type="button" data-copy="${esc(s.command)}" data-label="Copy the background session's command" aria-label="Copy the background session's command" title="Copy: ${esc(s.command)}">${COPY_ICON}<span>${look.text}</span></button>`;
     if (!look.go) return `<span class="surface" title="${esc(look.note)}">${look.text}</span>`;
     return `<button type="button" data-sfocus data-surface="${surfaceRef(s)}" ${noFocus
       ? `aria-disabled="true" title="${esc(noFocus)}"` : `title="Bring this session forward in ${look.text}${at}"`}>${look.icon14}<span>${look.text}</span></button>`;
   }).join("")}</div></div>`;
+}
+// A tmux surface's own attach command, as the copyable line the map shows for kaiusap's command: kaiusap's, not built.
+function attachLines(open) {
+  const cmds = [...new Set(open.filter(s => s.tmux_pane && s.command).map(s => s.command))];
+  return cmds.map(c => `<div class="cmd"><code>${esc(c)}</code><button type="button" class="icon" data-copy="${esc(c)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>`).join("");
 }
 // One word per state, so every pill in a thread list is the same width; the full state is on hover.
 function msgPill(m) {
