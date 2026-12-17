@@ -97,7 +97,7 @@ button.icon { padding: 6px 7px; }
 .filter-count { margin: 2px 0 0; font-size: var(--text-xs); color: var(--color-text-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media not (any-pointer: fine) { .menu .fine { display: none; } } /* no wheel or trackpad: a touch screen alone, not an iPad with a trackpad */
 @media (pointer: coarse) and (max-width: 760px) { #filter-label { display: none !important; } }
-/* Right-click on a session: one item, at the pointer, over everything. */
+/* Right-click on a session: one item (one per surface it has open), at the pointer, over everything. */
 .ctx { position: fixed; z-index: 40; min-width: 180px; max-width: 320px; padding: 4px;
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
 .ctx[hidden] { display: none; }
@@ -694,6 +694,16 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
   background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 4px 6px; }
 .cmd button { padding: 3px 8px; font-size: 0.72rem; }
 .cmd button.icon { flex: none; padding: 0 7px; justify-content: center; border-radius: var(--radius-sm); }
+/* "Open in": every surface running the session, each a button the command's copy button's size; one in the
+   background is shown in a dashed outline, not a button. */
+.open-in { display: flex; flex-direction: column; gap: 6px; }
+.open-in + * { margin-top: 8px; }
+.surfaces { display: flex; flex-wrap: wrap; gap: 6px; }
+.surfaces > * { padding: 3px 8px; font-size: 0.72rem; border-radius: var(--radius-sm); }
+.surfaces > button > svg { flex: none; color: var(--color-text-mid); }
+.surfaces > button[aria-disabled="true"] { color: var(--color-text-dim); opacity: 0.6; cursor: default; }
+.surfaces > button[aria-disabled="true"]:hover { border-color: var(--color-border); }
+.surfaces > .surface { display: inline-flex; align-items: center; border: 1px dashed var(--color-border); color: var(--color-text-mid); }
 /* Status pill with the show-terminal button beside it, then its short result. */
 .pill-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pill-row button.icon { flex: none; padding: 2px 5px; }

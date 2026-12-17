@@ -2045,10 +2045,33 @@ function bringForwardHere(d) {
   return null;
 }
 function focusable(d) { return !!bringForward(d); }
-async function requestFocus(id) {
+// The live processes running a session, from kaiusap's `surfaces` (in no set order), oldest first. Null when there
+// are none, or kaiusap can't tell (an older kaiusap, a Codex or OpenCode session): every place then goes on as before.
+// While one is open, each is its own way back and the map offers no command: running it would start a second process.
+// process_started_at is UTC to the second, so its text sorts as its time; an unknown start counts as the oldest.
+const startOf = s => s.process_started_at || "";
+function surfacesOf(d) {
+  if (d.released || !Array.isArray(d.surfaces)) return null;
+  const list = d.surfaces.filter(s => s && typeof s === "object").sort((a, b) => startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : 0);
+  return list.length ? list : null;
+}
+// A surface's words (escaped, for HTML) and glyph. One in the background has no window to bring forward, so it's
+// shown but never a target.
+function surfaceLook(s) {
+  if (s.kind === "background") return { text: "Background", icon14: null, go: false, note: "Running in the background: there's no window to bring forward." };
+  if (s.kind === "app") return { text: esc(s.host?.name || "its app"), icon14: HOST_ICON_14, go: true };
+  if (s.tmux_pane?.tmux_session) return { text: `tmux ${esc(s.tmux_pane.tmux_session)}`, icon14: TERM_ICON_14, go: true };
+  return { text: `Terminal${s.tty ? " " + esc(s.tty.replace(/^\/dev\//, "")) : ""}`, icon14: TERM_ICON_14, go: true };
+}
+// Which process to bring forward, for the server: the session alone doesn't say once there are several.
+const surfaceRef = s => esc(JSON.stringify({ pid: s.pid ?? null, process_started_at: s.process_started_at ?? null }));
+const surfaceOf = el => { try { return el.dataset.surface ? JSON.parse(el.dataset.surface) : null; } catch (e) { return null; } };
+// The one place a single button goes (a session row): the newest surface with a window.
+const newestSurface = list => list.filter(s => s.kind !== "background").at(-1) || null;
+async function requestFocus(id, surface = null) {
   let res;
   try {
-    const r = await fetch("api/focus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+    const r = await fetch("api/focus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(surface ? { id, surface } : { id }) });
     res = r.ok ? await r.json()
       : r.status === 501 || r.status === 404 ? { ok: false, short: "Restart the server", message: "The map server is older than this page; restart it to use this." }
       : { ok: false, short: "Refused", message: `The map server refused (${r.status}).` };
@@ -2056,9 +2079,9 @@ async function requestFocus(id) {
   res.short ||= res.ok ? "Shown" : "Failed";
   return res;
 }
-async function showTerminal(id, btn) {
+async function showTerminal(id, btn, surface = null) {
   btn.disabled = true;
-  const res = await requestFocus(id);
+  const res = await requestFocus(id, surface);
   focusMsg.set(id, res);
   if (selected?.type === "node" && selected.d.id === id) select(selected);
   else btn.disabled = false;
@@ -2084,13 +2107,24 @@ const HOST_ICON_14 = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidde
 const HOST_ICON_16 = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M5.75 2.75v10.5M8 6.5h4M8 9h2.5"/></svg>`;
 function rowAct(n) {
   if (!n || typeof n !== "object") return "";
-  const name = esc(label(n)), fwd = bringForward(n);
+  const name = esc(label(n)), open = surfacesOf(n);
+  if (open) return surfaceRowAct(n, open, name);
+  const fwd = bringForward(n);
   if (fwd && !fwd.off) return `<button type="button" class="icon row-act" data-rfocus="${esc(n.id)}" aria-label="${fwd.row(name)}" title="${fwd.tip(name)}">${fwd.icon14}</button>`;
   const back = getBack(n);
   if (back.cmd) return `<button type="button" class="icon row-act" data-rcopy="${esc(back.cmd)}" aria-label="Copy ${name}'s command" title="Copy: ${esc(back.cmd)}">${COPY_ICON}</button>`;
   if (fwd) return `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(fwd.off)}" aria-label="${fwd.row(name)}: unavailable. ${esc(fwd.off)}" title="${esc(fwd.off)}">${fwd.icon14}</button>`;
   const why = back.note || "There's no command to get back to this session.";
   return `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(why)}" aria-label="Copy ${name}'s command: unavailable. ${esc(why)}" title="${esc(why)}">${COPY_ICON}</button>`;
+}
+// A session with surfaces open: the button goes to the newest with a window, and says how many are open when it's
+// one of several (the panel and the right-click menu list them all). Greyed out, with the reason, when the server
+// can't bring windows forward or every surface is in the background.
+function surfaceRowAct(n, open, name) {
+  const s = newestSurface(open), look = s && surfaceLook(s), why = !s ? surfaceLook(open[0]).note : noFocus;
+  const of = open.length > 1 ? ` (the newest of ${open.length} open)` : "";
+  if (why) return `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(why)}" aria-label="Show ${name}: unavailable. ${esc(why)}" title="${esc(why)}">${look?.icon14 || TERM_ICON_14}</button>`;
+  return `<button type="button" class="icon row-act" data-rfocus="${esc(n.id)}" data-surface="${surfaceRef(s)}" aria-label="Show ${name} in ${look.text}${of}" title="Bring ${name} forward in ${look.text}${of}">${look.icon14}</button>`;
 }
 // The 1.2s feedback: a glyph and a title in place of the button's own, and, for a failed focus, the message in place
 // of the row's status line.
@@ -2126,19 +2160,20 @@ document.addEventListener("click", async e => {
   if (b.dataset.rcopy) navigator.clipboard?.writeText(b.dataset.rcopy).then(() => rowFlash(b, COPIED_ICON, "Copied"), () => rowFlash(b, null, "Couldn't copy"));
   else if (b.dataset.rwhy) toggleWhy(b);
   else if (b.dataset.rfocus && !b.dataset.flashing) {
-    const res = await requestFocus(b.dataset.rfocus);
+    const res = await requestFocus(b.dataset.rfocus, surfaceOf(b));
     rowFlash(b, res.ok ? COPIED_ICON : CLEAR_ICON, res.message || res.short, !res.ok);
   }
 });
 // Right-click on a session (desktop): a one-item menu with the same action as its list rows. Show in terminal when its
 // window can come forward; else copy kaiusap's command; else the copy item, unavailable, with the reason under it.
+// With surfaces open, one item for each that has a window instead.
 // Shift+F10 or the menu key on a focused session opens it there.
 const ctxEl = document.getElementById("ctx"), ctxStatus = document.getElementById("ctx-status");
 let ctxFrom = null, ctxTimer = 0;
 function openCtx(d, e) {
   clearTimeout(ctxTimer); ctxStatus.textContent = "";
-  const name = esc(label(d)), fwd = bringForward(d), back = fwd && !fwd.off ? null : getBack(d);
-  ctxEl.innerHTML = !back
+  const name = esc(label(d)), fwd = bringForward(d), back = fwd && !fwd.off ? null : getBack(d), open = surfacesOf(d);
+  ctxEl.innerHTML = open ? surfaceItems(d, open) : !back
     ? `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}">${fwd.icon14}<span class="ctx-text">${fwd.text}</span></button>`
     : fwd && !back.cmd
       ? `<button type="button" role="menuitem" aria-disabled="true">${fwd.icon14}<span class="ctx-text">${fwd.text}<small>${esc(fwd.off)}</small></span></button>`
@@ -2155,6 +2190,13 @@ function openCtx(d, e) {
   ctxEl.style.left = `${Math.max(8, Math.min(x + 2, innerWidth - w - 8))}px`;
   ctxEl.style.top = `${Math.max(8, Math.min(y + 2, innerHeight - h - 8))}px`;
   ctxEl.querySelector("button").focus({ preventScroll: true });
+}
+function surfaceItems(d, open) {
+  const go = open.filter(s => surfaceLook(s).go);
+  if (!go.length) return `<button type="button" role="menuitem" aria-disabled="true">${TERM_ICON_14}<span class="ctx-text">Background<small>${esc(surfaceLook(open[0]).note)}</small></span></button>`;
+  return go.map(s => { const look = surfaceLook(s); return noFocus
+    ? `<button type="button" role="menuitem" aria-disabled="true">${look.icon14}<span class="ctx-text">Show in ${look.text}<small>${esc(noFocus)}</small></span></button>`
+    : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-surface="${surfaceRef(s)}">${look.icon14}<span class="ctx-text">Show in ${look.text}</span></button>`; }).join("");
 }
 function closeCtx(back = false) {
   clearTimeout(ctxTimer);
@@ -2177,13 +2219,18 @@ ctxEl.addEventListener("click", async e => {
   if (b.dataset.ccopy) navigator.clipboard?.writeText(b.dataset.ccopy).then(() => ctxFlash(b, COPIED_ICON, "Copied", true), () => ctxFlash(b, CLEAR_ICON, "Couldn't copy", false));
   else if (b.dataset.cfocus) {
     b.dataset.busy = "1";
-    const res = await requestFocus(b.dataset.cfocus);
+    const res = await requestFocus(b.dataset.cfocus, surfaceOf(b));
     ctxFlash(b, res.ok ? COPIED_ICON : CLEAR_ICON, res.ok ? "Shown" : (res.message || res.short), res.ok);
   }
 });
 ctxEl.addEventListener("keydown", e => {
   if (e.key === "Escape") { e.stopPropagation(); closeCtx(true); }
   else if (e.key === "Tab") { e.preventDefault(); closeCtx(true); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { // a menu of several surfaces
+    e.preventDefault();
+    const bs = [...ctxEl.querySelectorAll("button")], i = bs.indexOf(document.activeElement);
+    bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length]?.focus();
+  }
 });
 document.addEventListener("pointerdown", e => { if (!e.target.closest?.("#ctx")) closeCtx(); }, true);
 addEventListener("blur", () => closeCtx());
@@ -2197,6 +2244,8 @@ const COPIED_ICON = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden
 function getBack(d) {
   if (d.released) return { note: "Released: this handle no longer points to a session, and the session it was on isn't on the map." };
   const held = d.holdsMail ? "It has no handle but still holds open messages: resume it to read or answer them, or mark a message moot from a shell with kaiusap moot <id>." : "";
+  // Open somewhere already: the way back is a surface, never a command (kaiusap gives none then either).
+  if (surfacesOf(d)) return { note: [d.note, held].filter(Boolean).join(" ") };
   if (d.command) return { cmd: d.command, note: [d.note, held,
     d.where === "background" ? "Running in the background: this opens it in this terminal; it keeps running when you leave (← or Ctrl+Z)." : ""].filter(Boolean).join(" ") };
   if (held) return { note: [d.note, held].filter(Boolean).join(" ") };
@@ -2255,7 +2304,8 @@ function sessionPanel(d) {
   // An attached tmux session has a window already: the terminal button replaces the attach command.
   // Outside tmux the server looks for the session's title in Ghostty; a Codex thread kaiusap can't place
   // ("unknown") may still be open in a terminal when it's reachable.
-  const fwd = bringForward(d);
+  // With surfaces open, the "Open in" list stands in for the one button.
+  const open = surfacesOf(d), fwd = open ? null : bringForward(d);
   const back = getBack(d);
   // A redraw replaces the chevrons; one that had focus gets it back.
   const had = panel.contains(document.activeElement) ? document.activeElement : null;
@@ -2268,7 +2318,7 @@ function sessionPanel(d) {
         : `aria-label="${fwd.text}" title="${fwd.tip("this session")}"`}>
         ${fwd.icon16}</button>` : ""}
       <span class="focus-msg ${focusMsg.get(d.id)?.ok === false ? "bad" : ""}" role="status" title="${esc(focusMsg.get(d.id)?.message || "")}">${esc(focusMsg.get(d.id)?.short || "")}</span></div>
-    <div class="getback">${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
+    <div class="getback">${open ? openInList(d, open) : ""}${back.cmd ? `<div class="cmd"><code>${esc(back.cmd)}</code><button type="button" class="icon" data-copy="${esc(back.cmd)}" aria-label="Copy command" title="Copy">${COPY_ICON}</button></div>` : ""}${back.note ? `<p class="note">${esc(back.note)}</p>` : ""}</div></div>
     <dl class="kv">
       ${d.named ? `<dt>Handle</dt><dd>${esc(d.id)}</dd>` : ""}
       <dt>Name</dt><dd>${esc(d.name || "—")}</dd>
@@ -2335,6 +2385,21 @@ function sessionPanel(d) {
     focusMsg.set(d.id, { ok: false, short: "Not available", message: fwd.off });
     select(selected);
   });
+  panel.querySelectorAll("[data-sfocus]").forEach(b => b.addEventListener("click", e => {
+    if (!noFocus) return showTerminal(d.id, e.currentTarget, surfaceOf(b));
+    focusMsg.set(d.id, { ok: false, short: "Not available", message: noFocus });
+    select(selected);
+  }));
+}
+// Every surface running the session, oldest first, each a button to it; one in the background is shown, not a button.
+// The result of a click shows beside the status pill, as the one button's does.
+function openInList(d, open) {
+  return `<div class="open-in"><div class="eyebrow">Open in</div><div class="surfaces">${open.map(s => {
+    const look = surfaceLook(s), at = s.process_started_at ? `, since ${esc(new Date(s.process_started_at).toLocaleString())}` : "";
+    if (!look.go) return `<span class="surface" title="${esc(look.note)}">${look.text}</span>`;
+    return `<button type="button" data-sfocus data-surface="${surfaceRef(s)}" ${noFocus
+      ? `aria-disabled="true" title="${esc(noFocus)}"` : `title="Bring this session forward in ${look.text}${at}"`}>${look.icon14}<span>${look.text}</span></button>`;
+  }).join("")}</div></div>`;
 }
 // One word per state, so every pill in a thread list is the same width; the full state is on hover.
 function msgPill(m) {

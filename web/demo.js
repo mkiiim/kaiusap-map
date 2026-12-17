@@ -25,6 +25,24 @@ window.kaiusapDemo = () => {
   const began = { "atlas-cld": 30, "atlas-cld-impl": 26, "atlas-cdx": 5, "relay-cld": 72, "shop-cld-fe": 3, "shop-cdx-be": 50,
     "shop-cld-qa": 120, "dns-cld": 240, "trade-claude": 8, "trade-codex": 9, "ops-codex": 400 };
   for (const n of nodes) n.started_at = new Date(Date.now() - began[n.id] * 3600000).toISOString();
+  // The processes running some of the sessions, in the shape of kaiusap's `surfaces`, started `h` hours before the page
+  // opened; the rest have none listed, as with an older kaiusap.
+  const pane = { tmux_session: "relay", attached: true, trusted: true };
+  const claudeApp = { kind: "app", app_id: "com.anthropic.claudefordesktop", name: "Claude", link: null, link_opens: null };
+  const surfaces = {
+    "atlas-cld": [{ kind: "terminal", pid: 41207, h: 29, tty: "/dev/ttys003" }],
+    "relay-cld": [{ kind: "terminal", pid: 38114, h: 70, tty: "/dev/ttys001", tmux_pane: pane }],
+    "shop-cld-fe": [{ kind: "terminal", pid: 52990, h: 0.5, tty: "/dev/ttys007" }, { kind: "app", pid: 51873, h: 2.5, host: claudeApp }],
+    "dns-cld": [{ kind: "background", pid: 30455, h: 200 }],
+  };
+  const stamp = h => new Date(Date.now() - h * 3600000).toISOString().replace(/\.\d+Z$/, "Z");
+  for (const n of nodes) {
+    const list = surfaces[n.id];
+    if (!list) continue;
+    n.surfaces = list.map(({ h, ...s }) => ({ tty: null, tmux_pane: null, host: null, ...s, process_started_at: stamp(h) }));
+    if (n.id === "relay-cld") n.tmux_panes = [pane];
+    if (n.id === "shop-cld-fe") n.hosts = [claudeApp];
+  }
   const links = [
     { source: "atlas-cld", target: "relay-cld", count: 6, last: 4, open: null },
     { source: "relay-cld", target: "atlas-cld-impl", count: 9, last: 1460, open: null },

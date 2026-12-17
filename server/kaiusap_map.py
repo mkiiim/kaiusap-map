@@ -229,6 +229,7 @@ def merge(who, sessions):
             "reason_code": h["reason_code"], "unread": h["unread"],
             "where": None, "command": None, "tmux_panes": [], "trusted": None, "note": None, "context": None,
             "harness_maker": None, "harness_version": None, "activity": None, "formerly": None, "hosts": [],
+            "surfaces": None, "open_in_app": None,
         }
     for s in sessions.get("sessions", []):
         # An agent a session spawned has a row of its own from kaiusap 0.6.0; it isn't a session (spawned_agents).
@@ -255,6 +256,11 @@ def merge(who, sessions):
             "formerly": s.get("formerly"),
             # The apps hosting the session; missing from an older kaiusap.
             "hosts": s.get("hosts") or [],
+            # The processes running the session; None (an older kaiusap, Codex, or kaiusap can't tell) keeps
+            # the map as it was, so null and [] stay apart.
+            "surfaces": clean_surfaces(s),
+            # Passed through for the page; what it means is the page's business (not used yet).
+            "open_in_app": s.get("open_in_app") if isinstance(s.get("open_in_app"), (dict, bool)) else None,
         })
         if not n.get("name"):
             n["name"] = s.get("name")
@@ -267,6 +273,38 @@ def merge(who, sessions):
     for n in out:
         n["group_label"] = labels.get(n["group"], "(unknown)")
     out.sort(key=lambda n: (n["group"], n["id"]))
+    return out
+
+
+# A surface's fields as kaiusap gives them, each None when unknown. The map sorts surfaces by
+# process_started_at as text, so only kaiusap's own form (UTC to the second, with Z) is kept.
+SURFACE_KINDS = {"app", "terminal", "background"}
+STARTED_AT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+TTY = re.compile(r"/dev/[A-Za-z0-9._/-]{1,64}")
+
+
+def clean_surfaces(row):
+    """The row's `surfaces`, with only the expected keys and types: None when absent or not a list,
+    else the well-formed entries (possibly none). An entry with a value of the wrong type is dropped,
+    not half-kept; its tmux_pane and host must be entries of the row's own tmux_panes and hosts."""
+    raw = row.get("surfaces")
+    if not isinstance(raw, list):
+        return None
+    panes = [p for p in row.get("tmux_panes") or [] if isinstance(p, dict)]
+    hosts = [h for h in row.get("hosts") or [] if isinstance(h, dict)]
+    out = []
+    for e in raw[:32]:
+        if not isinstance(e, dict) or e.get("kind") not in SURFACE_KINDS:
+            continue
+        pid, at, tty = e.get("pid"), e.get("process_started_at"), e.get("tty")
+        pane, host = e.get("tmux_pane"), e.get("host")
+        if ((pid is not None and (type(pid) is not int or pid <= 0))
+                or (at is not None and not (isinstance(at, str) and STARTED_AT.fullmatch(at)))
+                or (tty is not None and not (isinstance(tty, str) and TTY.fullmatch(tty)))
+                or (pane is not None and pane not in panes)
+                or (host is not None and (e["kind"] != "app" or host not in hosts))):
+            continue
+        out.append({"kind": e["kind"], "pid": pid, "process_started_at": at, "tty": tty, "tmux_pane": pane, "host": host})
     return out
 
 
