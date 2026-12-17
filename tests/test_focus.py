@@ -271,6 +271,147 @@ class OpenInApp(unittest.TestCase):
         self.assertEqual(self.go(node(open_in_app=self.HOST), Machine(), [])[:2], (False, "Not available"))
 
 
+RESUME = "claude://resume?session=0f3c9a2e-1b2c-4d5e-8f90-0123456789ab"
+
+
+class Windows(unittest.TestCase):
+    """win32's backends: the Claude app, which has no bundle id, opened through its claude:// link to a session by
+    os.startfile (faked: never the real one); a terminal can't be brought forward. Nothing else may be run."""
+
+    # kaiusap's entry on Windows: no app id, no path, the app's pid (null in open_in_app), the resume link.
+    HOST = {"kind": "app", "app": "claude-desktop", "name": "Claude", "app_id": None, "path": None, "pid": 4120,
+            "session_id": None, "link": RESUME, "link_opens": "session", "window": None, "archived": None}
+
+    def setUp(self):
+        self.opened = []
+        p = mock.patch.object(focus.os, "startfile", self.opened.append, create=True)
+        p.start()
+        self.addCleanup(p.stop)
+        self.machine = Machine(running=())
+        p = mock.patch.object(focus.subprocess, "run", self.machine)
+        p.start()
+        self.addCleanup(p.stop)
+        self.bs = focus.backends_for("win32")
+
+    def tearDown(self):
+        self.assertEqual(self.machine.calls, [])
+
+    def test_backends(self):
+        self.assertEqual([type(b) for b in self.bs], [focus.HostWin])
+
+    def test_app_surface_opens_its_link(self):
+        n = node(surface("app", pid=4200, host=self.HOST))
+        self.assertEqual(focus.focus_surface(n, (4200, START), self.bs),
+                         (True, "Shown in Claude", "Brought Claude to the front on atlas.", None))
+        self.assertEqual(self.opened, [RESUME])
+
+    def test_app_surface_continue_link(self):
+        n = node(surface("app", pid=4200, host={**self.HOST, "link": LINK}))
+        self.assertTrue(focus.focus_surface(n, (4200, START), self.bs)[0])
+        self.assertEqual(self.opened, [LINK])
+
+    def test_hosted_session_without_a_surface(self):
+        """The old way (no surface named): the row's hosts entry, by its link."""
+        self.assertEqual(focus.focus_terminal(node(hosts=[self.HOST], surfaces=None), self.bs)[:2], (True, "Shown in Claude"))
+        self.assertEqual(self.opened, [RESUME])
+
+    def test_open_in_app_opens_its_link(self):
+        n = node(open_in_app={**self.HOST, "pid": None}, command="claude --resume s1")
+        self.assertEqual(focus.focus_open_in_app(n, self.bs), (True, "Opened in Claude", "Opened atlas in Claude.", None))
+        self.assertEqual(self.opened, [RESUME])
+
+    def test_unsafe_link_refused(self):
+        for link in ("https://example.com/", "file:///C:/Windows/System32/calc.exe", "javascript:alert(1)",
+                     RESUME + "\n", RESUME + " x", None):
+            with self.subTest(link=link):
+                h = {**self.HOST, "link": link}
+                self.assertFalse(focus.focus_open_in_app(node(open_in_app=h), self.bs)[0])
+                self.assertFalse(focus.focus_surface(node(surface("app", host=h)), (500, START), self.bs)[0])
+        self.assertEqual(self.opened, [])
+
+    def test_non_claude_link_refused(self):
+        """Links the map's checks pass, but not a Claude app link to a session: Windows would hand them on too."""
+        for link in ("ms-settings:privacy", "claude://settings", "claude://resume?session=NOT-A-UUID",
+                     "claude://resume?session=0F3C9A2E-1B2C-4D5E-8F90-0123456789AB",
+                     RESUME + "&x=1", 'claude://code/continue?session=local_1"&x=1', "claude://code/continue?session=a%20b",
+                     "vscode://claude/resume?session=0f3c9a2e-1b2c-4d5e-8f90-0123456789ab"):
+            with self.subTest(link=link):
+                h = {**self.HOST, "link": link}
+                ok, short, msg, _ = focus.focus_open_in_app(node(open_in_app={**h, "pid": None}), self.bs)
+                self.assertEqual((ok, short), (False, "Can't open"))
+                self.assertIn("claude:// link", msg)
+                self.assertEqual(focus.focus_surface(node(surface("app", host=h)), (500, START), self.bs)[:2],
+                                 (False, "No window found"))
+        self.assertEqual(self.opened, [])
+
+    def test_open_fails(self):
+        def refuse(link):
+            raise OSError("[WinError 1155] No application is associated with the specified file")
+        with mock.patch.object(focus.os, "startfile", refuse, create=True):
+            ok, short, msg, _ = focus.focus_open_in_app(node(open_in_app={**self.HOST, "pid": None}), self.bs)
+        self.assertEqual((ok, short), (False, "Claude didn't open"))
+        self.assertIn("Windows couldn't open Claude: [WinError 1155]", msg)
+
+    def test_terminal_surface_unsupported(self):
+        pane = {"tmux_session": "work", "attached": True, "trusted": True}
+        for s in (surface(tty=None), surface(tty="/dev/pts/3"), surface(pane=pane)):
+            with self.subTest(s=s):
+                ok, short, msg, reason = focus.focus_surface(node(s), (500, START), self.bs)
+                self.assertEqual((ok, short, reason), (False, "Not available", None))
+                self.assertIn("can't bring Windows terminals forward yet", msg)
+        self.assertEqual(self.opened, [])
+
+    def test_session_in_a_terminal_unsupported(self):
+        """The old way, in tmux or outside it: no terminal comes forward, and no host is opened in its place."""
+        for n in (node(surfaces=None, tmux_panes=[{"tmux_session": "work", "attached": True}]),
+                  node(surfaces=None, where="not_in_tmux")):
+            with self.subTest(n=n):
+                self.assertEqual(focus.focus_terminal(n, self.bs)[:2], (False, "Not available"))
+        self.assertEqual(self.opened, [])
+
+    def test_background_keeps_its_command(self):
+        n = node(surface("background", command="claude attach job12345"))
+        self.assertEqual(focus.focus_surface(n, (500, START), self.bs)[:2], (False, "In the background"))
+
+    def test_capabilities(self):
+        self.assertIn("can't bring Windows terminals forward yet", focus.unavailable_reason(self.bs))
+        self.assertIsNone(focus.app_unavailable_reason(self.bs))
+        self.assertTrue(focus.app_by_link(self.bs))
+
+
+class Capabilities(unittest.TestCase):
+    """What the page is told works on this machine, by platform; macOS and Linux as before Windows came in."""
+
+    def test_macos(self):
+        bs = focus.backends_for("darwin")
+        self.assertEqual([type(b) for b in bs], [focus.HostMac, focus.GhosttyMac, focus.TerminalMac])
+        self.assertEqual((focus.unavailable_reason(bs), focus.app_unavailable_reason(bs), focus.app_by_link(bs)),
+                         (None, None, False))
+
+    def test_linux(self):
+        bs = focus.backends_for("linux")
+        why = "Bringing a session's window to the front works only on macOS for now."
+        self.assertEqual(bs, [])
+        self.assertEqual((focus.unavailable_reason(bs), focus.app_unavailable_reason(bs), focus.app_by_link(bs)),
+                         (why, why, False))
+        self.assertEqual(focus.focus_terminal(node(), bs), (False, "Not available", why))
+
+    def test_macos_host_without_an_app_id_still_passed_over(self):
+        """A Windows-shaped entry (no bundle id, a resume link) on macOS: not opened, as before."""
+        m = Machine()
+        with mock.patch.object(focus.subprocess, "run", m):
+            r = focus.focus_open_in_app(node(open_in_app={**Windows.HOST, "pid": None}), backends())
+        self.assertEqual(r, (False, "Can't open", "The map can't open Claude: kaiusap gives no app id it can open it by.", None))
+        self.assertEqual(m.calls, [])
+
+    def test_state_reports_them(self):
+        for platform, want in (("darwin", (None, None, False)), ("win32", (str, None, True)), ("linux", (str, str, False))):
+            with self.subTest(platform=platform), mock.patch.object(focus, "BACKENDS", focus.backends_for(platform)):
+                state = json.loads(km.Hub(None, 1.0, True)._encode())
+                got = (state["focus_unavailable"], state["app_unavailable"], state["app_by_link"])
+                self.assertEqual([type(v) if w is str else v for v, w in zip(got, want)], list(want))
+
+
 class FocusRequest(unittest.TestCase):
     """api/focus: with a surface, to that one, from the row re-read at click time; without one, as before."""
 

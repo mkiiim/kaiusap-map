@@ -33,7 +33,7 @@ The map only reads from kAIusap. It never reads the harnesses or sessions direct
 | The map, in a browser | ✓ | untested | ✓ |
 | Sessions of every harness kAIusap supports for the platform | ✓ | untested | ✓ |
 | **Show in terminal** (Ghostty, Terminal.app) | ✓ | not yet supported | not yet supported |
-| **Show in Claude** (the Claude desktop app) | ✓ | no desktop app | not yet supported |
+| **Show in Claude** (the Claude desktop app) | ✓ | no desktop app | untested |
 | Opening the map from your other devices | ✓ | untested | untested |
 
 > **Windows:** `kaiusap-map start`, `stop` and `status` don't work on Windows yet. Run `kaiusap-map --open` in a terminal instead; Ctrl-C stops it.
@@ -176,7 +176,7 @@ Your layout is kept by the map, so it's still there after a refresh or a restart
 
 A session's panel always shows how to get back to it, with a copy button, and keeps that, with the session's name and status, in view while its details scroll: usually a `tmux attach`, or a resume command for a session that isn't running. **Show in terminal**, on macOS only for now, brings the session's window to the front. It works for sessions in tmux shown in Ghostty (1.3 or later) or Terminal.app, and for sessions outside tmux in Ghostty. macOS asks you to let the map control Ghostty or Terminal on first run.
 
-**Show in Claude**, also on macOS only, does the same for a session in the Claude desktop app: it opens the app on that session, and if the session has ended, the app reopens it. The app ignores the request for a session you've archived. With several Claude windows open, it switches the main window to the session.
+**Show in Claude**, on macOS, does the same for a session in the Claude desktop app: it opens the app on that session, and if the session has ended, the app reopens it. The app ignores the request for a session you've archived. With several Claude windows open, it switches the main window to the session. Opening a session in the Claude app (Show in Claude and Open in Claude) is built for Windows too, but hasn't yet been tried on a real Windows machine. Show in terminal doesn't work on Windows yet: a session's terminals are listed, greyed out, and you switch to them yourself.
 
 Right-clicking a circle also offers Show in terminal or Show in Claude when its window can come forward (one item for each place it's open, when kAIusap lists them), or else the Copy command option; a session nothing has open that the Claude app can reopen gets Open in Claude and Copy command both.
 

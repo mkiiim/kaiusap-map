@@ -15,7 +15,8 @@ session kaiusap reports in an attached tmux session, or outside tmux in a
 titled Ghostty split; given one of the session's surfaces, to that one (its
 tmux session, its Terminal tab or Ghostty split, or its app); asked for the
 app a session nothing has open in can be reopened in, to that app, on the
-session (kaiusap's open_in_app). It never touches
+session (kaiusap's open_in_app). On Windows only the app works: the Claude
+app opened through its claude:// link to the session. It never touches
 kaiusap, and changes nothing in tmux: it only lists clients. POST /api/layout saves where the map's sessions sit
 and which are pinned, one layout for desktops and one for phones, in
 layouts.json in the server's state folder; pin changes go on to the other
@@ -391,7 +392,11 @@ class Hub:
             "version": __version__, "build": BUILD, "kaiusap": self.kaiusap,
             "error": self.error, "warnings": self.warnings, "nodes": self.nodes,
             "spawned": self.spawned,
+            # Which ways back work on this machine: why a terminal can't come forward, why an app can't open a
+            # session (both None on macOS), and whether an app is opened by its claude:// link alone (Windows).
             "focus_unavailable": focus.unavailable_reason(),
+            "app_unavailable": focus.app_unavailable_reason(),
+            "app_by_link": focus.app_by_link(),
             "messages": sorted(self.messages.values(), key=lambda m: (m["at"], m["id"])),
         })
 

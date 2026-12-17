@@ -10,10 +10,14 @@ and Terminal.app, through AppleScript. On Linux it would be the window manager
 (KWin, Hyprland, X11 through wmctrl), which can raise any terminal's window by
 its title. One more backend opens a session in the app that hosts it (the
 Claude desktop app, from kaiusap's `hosts`), through that app's own link; a
-host comes before any terminal, since that is where the session runs. On a
-platform with no backends, Show in terminal says it isn't available.
+host comes before any terminal, since that is where the session runs. On
+Windows that app backend is the only one: it opens the Claude app's own
+claude:// link to a session through Windows' handler for the scheme, and a
+terminal there can't be brought forward yet. On a platform with no backends,
+Show in terminal says it isn't available.
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -108,6 +112,9 @@ class Backend:
     label = ""
     titles = False
     opens = False
+    # Whether an app is opened by its bundle id (macOS), so a host without one is passed over; on Windows the
+    # app has none, and a host is opened by its link alone.
+    needs_id = True
     # The macOS app bundle's name ("Terminal" for Terminal.app), so a surface's terminal app, found above its
     # process, picks its backend.
     bundle = None
@@ -281,13 +288,31 @@ def safe_link(link):
     return link if m and m.group(1) not in REFUSED_SCHEMES else None
 
 
-def host_of(node):
+def host_of(node, needs_id=True):
     """The first host the map can open: an app with a valid bundle id. Its link is kept only when safe;
-    without one the app is brought forward but not on the session."""
+    without one the app is brought forward but not on the session. Where apps have no bundle id (Windows,
+    `needs_id` False), an app whose link is a Claude app link to a session, which is all there is to open."""
     for h in node.get("hosts") or []:
-        if isinstance(h, dict) and h.get("kind") == "app" and BUNDLE_ID.match(h.get("app_id") or ""):
+        if not (isinstance(h, dict) and h.get("kind") == "app"):
+            continue
+        if needs_id and BUNDLE_ID.match(h.get("app_id") or ""):
             return {**h, "link": safe_link(h.get("link"))}
+        if not needs_id and claude_link(h.get("link")):
+            return {**h, "link": h["link"]}
     return None
+
+
+# The Claude app's links to a session, the only links the map opens where an app has no bundle id (Windows):
+# kaiusap's resume link, by Claude Code's session id (a lowercase UUID), or the app's own continue link. Windows
+# hands a link to the program registered for its scheme on that program's command line, so everything after
+# the session is held to plain query words: no quotes, spaces, percent signs or shell characters.
+CLAUDE_LINK = re.compile(r"claude://(resume\?session=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                         r"|code/continue\?session=[A-Za-z0-9_.~-]{1,128}(&[A-Za-z0-9_.~-]{1,64}=[A-Za-z0-9_.~-]{0,128}){0,8})")
+
+
+def claude_link(link):
+    """The link when it passes the map's link checks and is a Claude app link to a session, else None."""
+    return link if safe_link(link) and CLAUDE_LINK.fullmatch(link) else None
 
 
 # A session popped out of the Claude desktop app into its own window: that window is titled with the
@@ -352,9 +377,36 @@ class HostMac(MacBackend):
         return "ok" if p.returncode == 0 else "error: " + (p.stderr.strip()[:200] or f"open exited {p.returncode}")
 
 
+class HostWin(Backend):
+    """The Claude desktop app on Windows, which has no bundle id: opened on the session through its own
+    claude:// link, handed to the program Windows has registered for the scheme (os.startfile, never a
+    shell), and only when the link is one of the app's links to a session. Like `open -b`, that starts the
+    app when it isn't running. A session popped out into its own window isn't raised first, as it is on
+    macOS: the link switches the main window to it."""
+    label, opens, needs_id, os_name = "the app", True, False, "Windows"
+
+    def available(self):
+        return True
+
+    def label_for(self, node):
+        h = host_of(node, needs_id=False)
+        return (h and h.get("name")) or self.label
+
+    def focus_session(self, node):
+        h = host_of(node, needs_id=False)
+        if not h:
+            return "none"
+        try:
+            os.startfile(h["link"])
+        except OSError as e:
+            return "error: " + (str(e).strip()[:200] or "Windows couldn't open the link")
+        return "ok"
+
+
 # Each platform with backends: its name for people, and its backends in the order they're tried.
 PLATFORMS = {
     "darwin": ("macOS", lambda: [HostMac(), GhosttyMac(), TerminalMac()]),
+    "win32": ("Windows", lambda: [HostWin()]),
 }
 
 
@@ -369,14 +421,42 @@ BACKENDS = backends_for(sys.platform)
 
 # ---------- the action ----------
 
+def terminals(backends):
+    """The backends that bring a terminal window forward (not an app's)."""
+    return [b for b in backends if not b.opens]
+
+
 def unavailable():
-    names = " and ".join(name for name, _ in PLATFORMS.values())
+    names = " and ".join(name for name, make in PLATFORMS.values() if terminals(make()))
     return False, "Not available", f"Bringing a session's window to the front works only on {names} for now."
 
 
-def unavailable_reason():
+def no_terminals(backends):
+    """The answer where the map can open an app but bring no terminal forward (Windows)."""
+    os_name = backends[0].os_name
+    return False, "Not available", (f"The map can't bring {os_name} terminals forward yet: switch to the terminal "
+                                    "yourself. It can open a session in the Claude app.")
+
+
+def unavailable_reason(backends=None):
     """Why Show in terminal can't work on this machine, for the map to show up front; None when it can."""
-    return None if BACKENDS else unavailable()[2]
+    backends = BACKENDS if backends is None else backends
+    if not backends:
+        return unavailable()[2]
+    return None if terminals(backends) else no_terminals(backends)[2]
+
+
+def app_unavailable_reason(backends=None):
+    """Why opening a session in its desktop app can't work on this machine; None when it can."""
+    backends = BACKENDS if backends is None else backends
+    return None if any(b.opens for b in backends) else unavailable()[2]
+
+
+def app_by_link(backends=None):
+    """True where the map opens an app by its Claude app link alone, with no bundle id (Windows)."""
+    backends = BACKENDS if backends is None else backends
+    opening = [b for b in backends if b.opens]
+    return bool(opening) and not any(b.needs_id for b in opening)
 
 
 def denied(backends):
@@ -399,6 +479,8 @@ def focus_terminal(node, backends=None):
     hosted = focus_host(node, backends)
     if hosted:
         return hosted
+    if not terminals(backends):
+        return no_terminals(backends)
     names = attached_tmux_sessions(node)
     if not names:
         return focus_outside_tmux(node, backends)
@@ -436,14 +518,14 @@ def focus_host(node, backends):
             r = b.focus_session(node)
             app = b.label_for(node)
             if r == "ok":
-                h = host_of(node)
+                h = host_of(node, b.needs_id)
                 on = h and h["link"] and h.get("link_opens") == "session"
                 return (True, f"Shown in {app}", f"Brought {app} to the front on {label}.") if on \
                     else (True, f"Opened {app}", f"Brought {app} to the front.")
             if r == "denied":
                 return denied([b])
             if r.startswith("error:"):
-                return False, f"{app} didn't open", f"macOS couldn't open {app}: {r[6:].strip()}"
+                return False, f"{app} didn't open", f"{b.os_name} couldn't open {app}: {r[6:].strip()}"
     return None
 
 
@@ -558,6 +640,8 @@ def surface_answer(node, s, backends):
         return hosted or (False, "No window found", f"The map can't open the app running {label}.")
     if kind != "terminal":
         return False, "No window found", f"The map doesn't know how to bring forward {label} there."
+    if not terminals(backends):
+        return no_terminals(backends)
     pane = s.get("tmux_pane")
     if isinstance(pane, dict):
         name = pane.get("tmux_session")
@@ -628,6 +712,9 @@ def focus_open_in_app(node, backends=None):
     # Nothing runs the session, so there's no pop-out window to raise: the link alone.
     opened = focus_host({**node, "hosts": [{**h, "pid": None}]}, backends)
     if not opened:
+        if app_by_link(backends):
+            return False, "Can't open", (f"The map opens {app} here only through its claude:// link to a session, "
+                                         f"and kaiusap gives another kind of link for {label}."), None
         return False, "Can't open", f"The map can't open {app}: kaiusap gives no app id it can open it by.", None
     if opened[0]:
         return True, f"Opened in {app}", f"Opened {label} in {app}.", None

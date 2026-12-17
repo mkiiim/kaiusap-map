@@ -7,8 +7,12 @@ let demo = false, subjects = [], liveMessages = [], seenIds = null;
 // A message picked in a session panel's open conversation, {k: link key, id}: its line is lit on the map while
 // the session stays selected. Cleared by picking it again, closing its conversation, or selecting something else.
 let traced = null;
-// Why the server can't bring windows forward on its machine (no focus backend, as on Linux), or null when it can.
+// Why the server can't bring terminal windows forward on its machine (no focus backend, as on Linux, or none for
+// terminals, as on Windows), or null when it can.
 let noFocus = null;
+// Why it can't open a session in its desktop app (as on Linux), or null when it can; and whether it opens the app by
+// its claude:// link alone, with no bundle id (Windows). An older server sends neither: then the app goes as the terminals do.
+let noApp = null, appByLink = false;
 let lastUpdate = null, lastError = null;
 
 // ---------- helpers ----------
@@ -2008,7 +2012,13 @@ const focusMsg = new Map();
 // promises more than it will do: a link the server won't hand to the app makes it "Open", not "Show in".
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/, HOST_LINK = /^([a-z][a-z0-9+.-]{0,31}):[\x21-\x7e]{1,480}$/;
 const REFUSED_SCHEMES = new Set(["file", "http", "https", "javascript", "data", "about", "ftp", "blob", "vbscript"]);
+// Where the server opens an app by its link alone (Windows, focus.py CLAUDE_LINK), only a Claude app link to a session.
+const CLAUDE_LINK = /^claude:\/\/(resume\?session=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|code\/continue\?session=[A-Za-z0-9_.~-]{1,128}(&[A-Za-z0-9_.~-]{1,64}=[A-Za-z0-9_.~-]{0,128}){0,8})$/;
 function hostOf(d) {
+  if (appByLink) {
+    const h = (d.hosts || []).find(h => h && h.kind === "app" && typeof h.link === "string" && CLAUDE_LINK.test(h.link));
+    return h ? { ...h } : null;
+  }
   const h = (d.hosts || []).find(h => h && h.kind === "app" && BUNDLE_ID.test(h.app_id || ""));
   if (!h) return null;
   const m = typeof h.link === "string" && HOST_LINK.exec(h.link);
@@ -2022,11 +2032,11 @@ function hostOf(d) {
 // ("unknown") that may still be open in a terminal when it's reachable. When the server has no way to bring windows
 // forward, the answer carries `off`, the reason, and every place shows the action greyed out with that reason.
 function bringForward(d) {
-  const fwd = bringForwardHere(d);
-  if (!fwd || !noFocus) return fwd;
+  const fwd = bringForwardHere(d), off = fwd?.kind === "app" ? noApp : noFocus;
+  if (!fwd || !off) return fwd;
   const lead = fwd.kind === "app" ? `${d.where === "not_running" ? "Last run" : "Running"} in ${fwd.app}. `
     : d.where === "not_in_tmux" ? "Running outside tmux, so there's nothing to attach to. " : "";
-  return { ...fwd, off: noFocus, note: lead + noFocus };
+  return { ...fwd, off, note: lead + off };
 }
 function bringForwardHere(d) {
   if (d.demo || d.released) return null;
@@ -2068,6 +2078,10 @@ function surfaceLook(s) {
   if (s.tmux_pane?.tmux_session) return { text: `tmux ${esc(s.tmux_pane.tmux_session)}`, icon14: TERM_ICON_14, go: true };
   return { text: `Terminal${s.tty ? " " + esc(s.tty.replace(/^\/dev\//, "")) : ""}`, icon14: TERM_ICON_14, go: true };
 }
+// Why the server can't bring this surface forward on its machine, or null: an app's and a terminal's can differ
+// (Windows). Where an app opens by its link alone, an app surface without a Claude link to the session can't open.
+const surfaceOff = s => s.kind !== "app" ? noFocus : noApp
+  || (appByLink && !hostOf({ hosts: [s.host] }) ? "kaiusap gives no link that opens this session in the app, so the map can't open it." : null);
 // Which process to bring forward, for the server: the session alone doesn't say once there are several.
 const surfaceRef = s => esc(JSON.stringify({ pid: s.pid ?? null, process_started_at: s.process_started_at ?? null }));
 const surfaceOf = el => { try { return el.dataset.surface ? JSON.parse(el.dataset.surface) : null; } catch (e) { return null; } };
@@ -2084,7 +2098,7 @@ function inApp(d) {
   const h = hostOf({ hosts: [d.open_in_app] });
   if (!h || !h.link || h.link_opens !== "session") return null;
   const raw = h.name || "its app", app = esc(raw);
-  return { app: raw, text: `Open in ${app}`, row: name => `Open ${name} in ${app}`, tip: name => `Reopen ${name} in ${app}`, off: noFocus };
+  return { app: raw, text: `Open in ${app}`, row: name => `Open ${name} in ${app}`, tip: name => `Reopen ${name} in ${app}`, off: noApp };
 }
 async function requestFocus(id, surface = null, reopen = false) {
   let res;
@@ -2141,15 +2155,16 @@ function rowAct(n) {
   const why = back.note || "There's no command to get back to this session.";
   return `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(why)}" aria-label="Copy ${name}'s command: unavailable. ${esc(why)}" title="${esc(why)}">${COPY_ICON}</button>`;
 }
-// A session with surfaces open: the button goes to the newest with a window, and says how many are open when it's
-// one of several (the panel and the right-click menu list them all). Greyed out, with the reason, when the server
-// can't bring windows forward or every surface is in the background; every one in the background, and one with a
-// command, copies that command.
+// A session with surfaces open: the button goes to the newest with a window the server can bring forward (else the
+// newest with one), and says how many are open when it's one of several (the panel and the right-click menu list them
+// all). Greyed out, with the reason, when the server can't bring windows forward or every surface is in the
+// background; every one in the background, and one with a command, copies that command.
 function surfaceRowAct(n, open, name) {
   const cmd = !newestSurface(open) && attachCmd(open);
   if (cmd) return `<button type="button" class="icon row-act" data-rcopy="${esc(cmd)}" aria-label="Copy ${name}'s command" title="Copy: ${esc(cmd)}">${COPY_ICON}</button>`;
-  const s = newestSurface(open), look = s && surfaceLook(s), why = !s ? surfaceLook(open[0]).note : noFocus;
-  const of = open.length > 1 ? ` (the newest of ${open.length} open)` : "";
+  // The newest the server can bring forward here (on Windows an app's, before a newer terminal's), else the newest.
+  const s = newestSurface(open.filter(x => !surfaceOff(x))) || newestSurface(open), look = s && surfaceLook(s), why = !s ? surfaceLook(open[0]).note : surfaceOff(s);
+  const of = open.length < 2 ? "" : s === newestSurface(open) ? ` (the newest of ${open.length} open)` : ` (one of ${open.length} open)`;
   if (why) return `<button type="button" class="icon row-act" aria-disabled="true" data-rwhy="${esc(why)}" aria-label="Show ${name}: unavailable. ${esc(why)}" title="${esc(why)}">${look?.icon14 || TERM_ICON_14}</button>`;
   return `<button type="button" class="icon row-act" data-rfocus="${esc(n.id)}" data-surface="${surfaceRef(s)}" aria-label="Show ${name} in ${look.text}${of}" title="Bring ${name} forward in ${look.text}${of}">${look.icon14}</button>`;
 }
@@ -2231,8 +2246,8 @@ function surfaceItems(d, open) {
   const go = open.filter(s => surfaceLook(s).go), cmd = !go.length && attachCmd(open);
   if (cmd) return `<button type="button" role="menuitem" data-ccopy="${esc(cmd)}" title="${esc(cmd)}">${COPY_ICON}<span class="ctx-text">Copy command<code>${esc(cmd)}</code></span></button>`;
   if (!go.length) return `<button type="button" role="menuitem" aria-disabled="true">${TERM_ICON_14}<span class="ctx-text">Background<small>${esc(surfaceLook(open[0]).note)}</small></span></button>`;
-  return go.map(s => { const look = surfaceLook(s); return noFocus
-    ? `<button type="button" role="menuitem" aria-disabled="true">${look.icon14}<span class="ctx-text">Show in ${look.text}<small>${esc(noFocus)}</small></span></button>`
+  return go.map(s => { const look = surfaceLook(s), off = surfaceOff(s); return off
+    ? `<button type="button" role="menuitem" aria-disabled="true">${look.icon14}<span class="ctx-text">Show in ${look.text}<small>${esc(off)}</small></span></button>`
     : `<button type="button" role="menuitem" data-cfocus="${esc(d.id)}" data-surface="${surfaceRef(s)}">${look.icon14}<span class="ctx-text">Show in ${look.text}</span></button>`; }).join("");
 }
 function closeCtx(back = false) {
@@ -2430,8 +2445,9 @@ function sessionPanel(d) {
     select(selected);
   });
   panel.querySelectorAll("[data-sfocus]").forEach(b => b.addEventListener("click", e => {
-    if (!noFocus) return showTerminal(d.id, e.currentTarget, surfaceOf(b));
-    focusMsg.set(d.id, { ok: false, short: "Not available", message: noFocus });
+    const off = b.dataset.off;
+    if (!off) return showTerminal(d.id, e.currentTarget, surfaceOf(b));
+    focusMsg.set(d.id, { ok: false, short: "Not available", message: off });
     select(selected);
   }));
 }
@@ -2442,8 +2458,9 @@ function openInList(d, open) {
     const look = surfaceLook(s), at = s.process_started_at ? `, since ${esc(new Date(s.process_started_at).toLocaleString())}` : "";
     if (!look.go && s.command) return `<button type="button" data-copy="${esc(s.command)}" data-label="Copy the background session's command" aria-label="Copy the background session's command" title="Copy: ${esc(s.command)}">${COPY_ICON}<span>${look.text}</span></button>`;
     if (!look.go) return `<span class="surface" title="${esc(look.note)}">${look.text}</span>`;
-    return `<button type="button" data-sfocus data-surface="${surfaceRef(s)}" ${noFocus
-      ? `aria-disabled="true" title="${esc(noFocus)}"` : `title="Bring this session forward in ${look.text}${at}"`}>${look.icon14}<span>${look.text}</span></button>`;
+    const off = surfaceOff(s);
+    return `<button type="button" data-sfocus data-surface="${surfaceRef(s)}" ${off
+      ? `aria-disabled="true" data-off="${esc(off)}" title="${esc(off)}"` : `title="Bring this session forward in ${look.text}${at}"`}>${look.icon14}<span>${look.text}</span></button>`;
   }).join("")}</div></div>`;
 }
 // The app a session nothing has open can be reopened in, as a button in the Open in list's style; the command follows.
@@ -3700,6 +3717,8 @@ function onState(s) {
   showAbout(s);
   checkUpdated(s);
   noFocus = s.focus_unavailable || null;
+  noApp = "app_unavailable" in s ? s.app_unavailable || null : noFocus;
+  appByLink = s.app_by_link === true;
   if (s.demo) { if (es) es.close(); es = null; return enterDemo(); }
   if (!layoutLoaded) { layoutLoaded = true; layout = loadLayout(); restoreZoom(); }
   lastUpdate = s.updated;
