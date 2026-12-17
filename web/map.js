@@ -520,14 +520,16 @@ const RINGS = {
 // looks: a ring fades to nothing over it, as (1 - run / fade)^1.5; a water ripple, damped as it travels, is down to
 // a tenth (its spreading out besides). Water's speed can't pass c2max, so its top speed depends on the grid's cell.
 // Each look has its own values in light and in dark (the same strength reads differently on each); the sliders
-// change the set for the look and theme on screen. The defaults are the owner's tuning of 2026-12-08.
+// change the set for the look and theme on screen. The defaults are the owner's tuning of 2026-12-08, with Water's
+// fade and strength from the owner's moon-wake tuning of 2026-12-17 (fade 150 -> 250 px, 5 s at 50 px/s, so a moon's
+// wake trails behind it; strength 0.5 -> 0.8 in light, 2.45 -> 1.05 in dark, as the wakes and ripples read together).
 const TUNE = { // min, max, step
   water: { every: [0.2, 2, 0.05], speed: [40, 200, 5], fade: [60, 600, 10], strength: [0.2, 4, 0.05] },
   rings: { every: [0.2, 2, 0.05], speed: [10, 120, 1], fade: [60, 600, 5], strength: [0.02, 1, 0.01] },
 };
 const TUNED = {
-  "water-light": { every: 1.7, speed: 50, fade: 150, strength: 0.5 },
-  "water-dark": { every: 1.7, speed: 50, fade: 150, strength: 2.45 },
+  "water-light": { every: 1.7, speed: 50, fade: 250, strength: 0.8 },
+  "water-dark": { every: 1.7, speed: 50, fade: 250, strength: 1.05 },
   "rings-light": { every: 0.9, speed: 45, fade: 125, strength: 0.07 },
   "rings-dark": { every: 0.9, speed: 45, fade: 125, strength: 0.36 },
 };
@@ -654,6 +656,78 @@ function wavePush(g) {
     const p = wavePulsing[k], a = p.a * Math.sin(2 * Math.PI * (p.step + 0.5) / WAVES.rise);
     for (const [i, w] of p.cells) if (!g.wall[i]) g.cur[i] += a * w;
     if (++p.step >= WAVES.rise) wavePulsing.splice(k, 1);
+  }
+}
+// The moons' wake. With Water, every moon that moves pushes into the same water as the sessions' ripples, so its wake
+// and the ripples cross and add up as any two waves do: each step it lifts the water just ahead of it and lowers it
+// just behind, a small dipole the moon's size laid along its path. A moon on a 4 s orbit goes faster than the waves
+// (about 50 map px/s against 50 to 60), so its ripples trail out behind it in a V. The values are the owner's choice of
+// 2026-12-17 from the shared-water mock-up (Wake 300%, at most 4 moons a session), with MOONS.turn = 4 s.
+const MOON_WAKE = {
+  push: 0.15,   // how far a moon moves the water a step, ahead and behind (the mock-up's 0.05 at its Wake 300%)
+  most: 4,      // moons per session that push: past that the water is already stirred, and the rest still orbit
+  jump: 0.5,    // radians a moon may go between frames and still push: more is a jump (its orbit re-spaced, the
+                // loop coming back), not a path
+};
+const moonWas = new Map(); // where each pushing moon was on its orbit at the last step, by key, in radians
+// Whether a moon on screen is moving, so the water should keep going for it. Not with Bounce off islands: the moons
+// go round on the islands, which are walls then, so they'd push nothing.
+function moonsStirring() {
+  if (waveShown() !== "water" || waveBounce || !vNodes.length) return false;
+  const t = d3.zoomTransform(svg.node()), w = waveCanvas.clientWidth, h = waveCanvas.clientHeight;
+  return vNodes.some(d => {
+    if (!d.moonGo?.length || d.moonHold) return false;
+    const x = t.x + d.x * t.k, y = t.y + d.y * t.k, r = (orbitOf(d) + MOONS.r) * t.k;
+    return x + r > 0 && x - r < w && y + r > 0 && y - r < h;
+  });
+}
+// The arcs the pushing moons went along since the last step: [session, orbit radius, from, by] in radians. Measured
+// round the session as it is now, so a session that's dragged or settling doesn't drag a streak through the water.
+// `keep` is false for a frame with no step, so its motion is carried to the next.
+function moonArcs(keep) {
+  const arcs = [], now = new Map();
+  if (waveBounce) { moonWas.clear(); return arcs; }
+  const full = Math.PI * 2, round = x => ((x + Math.PI) % full + full) % full - Math.PI;
+  for (const d of vNodes) {
+    if (!d.moonGo?.length || d.moonHold) continue;
+    const R = orbitOf(d);
+    for (const m of d.moonGo.slice(0, MOON_WAKE.most)) {
+      const a = moonAt.get(m.id);
+      if (a == null) continue;
+      const was = moonWas.get(m.id), by = was == null ? 0 : round(a - was);
+      now.set(m.id, keep ? a : was ?? a);
+      if (by && Math.abs(by) <= MOON_WAKE.jump) arcs.push([d, R, was, by]);
+    }
+  }
+  moonWas.clear();
+  for (const [id, a] of now) moonWas.set(id, a);
+  return arcs;
+}
+// One step's push: step s of n takes each moon over its share of its arc, in stamps half a cell apart, so a fast one
+// leaves no gaps. A stamp is the moon's size, but never under a cell, and is scaled by it, so the wake's slope is the
+// same whatever the grid's cell. Together a step's stamps push `push`, however far the moon went.
+function moonPush(g, arcs, s, n) {
+  if (!arcs.length) return;
+  const { cs, w, h, cur, wall } = g, sig = Math.max(1, MOONS.r * 0.8 / cs), rr = Math.ceil(2.5 * sig), inv = 1 / (sig * sig);
+  for (const [d, R, was, by] of arcs) {
+    const a0 = was + by * (s - 1) / n, a1 = was + by * s / n;
+    const x0 = d.x + Math.cos(a0) * R, y0 = d.y + Math.sin(a0) * R, vx = d.x + Math.cos(a1) * R - x0, vy = d.y + Math.sin(a1) * R - y0;
+    const l = Math.hypot(vx, vy);
+    if (!l) continue;
+    const ux = vx / l, uy = vy / l, k = Math.max(1, Math.ceil(l / (0.5 * cs))), a = MOON_WAKE.push * sig / k;
+    for (let j = 1; j <= k; j++) {
+      const gx = (x0 + vx * j / k - g.x0) / cs, gy = (y0 + vy * j / k - g.y0) / cs;
+      const cx0 = Math.max(1, Math.floor(gx - rr)), cx1 = Math.min(w - 2, Math.ceil(gx + rr));
+      const cy0 = Math.max(1, Math.floor(gy - rr)), cy1 = Math.min(h - 2, Math.ceil(gy + rr));
+      for (let y = cy0; y <= cy1; y++) {
+        const dy = y - gy;
+        for (let x = cx0, i = y * w + cx0; x <= cx1; x++, i++) {
+          if (wall[i]) continue;
+          const dx = x - gx;
+          cur[i] += a * Math.exp(-(dx * dx + dy * dy) * inv) * (dx * ux + dy * uy) / sig;
+        }
+      }
+    }
   }
 }
 // One step of the damped wave equation: each cell is pulled towards its four neighbours. With bouncing, an island
@@ -788,18 +862,19 @@ function stopWaves() {
   if (waveFrame) cancelAnimationFrame(waveFrame);
   waveFrame = 0; wavePaused = false;
   if (wave) { wave.cur.fill(0); wave.prev.fill(0); }
-  wavePulsed.clear(); wavePulsing.length = 0; ringSrc.length = 0;
+  wavePulsed.clear(); wavePulsing.length = 0; ringSrc.length = 0; moonWas.clear();
   if (waveDrawn) drawWaves();
 }
 // Hidden, the loop pauses with the water and rings as they are, and carries on from there when the tab comes back.
 function pauseWaves() {
   if (!waveFrame) return;
   cancelAnimationFrame(waveFrame);
-  waveFrame = 0; wavePaused = true;
+  waveFrame = 0; wavePaused = true; moonWas.clear(); // the moons go on round meanwhile: no arc across the gap
 }
-// Start the loop if there's something to show: a session working, or water or rings left moving by a pause.
+// Start the loop if there's something to show: a session working, a moon on screen moving over Water, or water or
+// rings left moving by a pause.
 function wakeWaves() {
-  if (waveFrame || waveShown() === "off" || document.hidden || !(working().length || wavePaused)) return;
+  if (waveFrame || waveShown() === "off" || document.hidden || !(working().length || wavePaused || moonsStirring())) return;
   wavePaused = false;
   waveInks(); waveLast = 0; waveAcc = 0;
   waveFrame = requestAnimationFrame(waveTick);
@@ -825,24 +900,28 @@ function waveTick(now) {
   // tenth after `fade` map px.
   const tw = tune.water, c2 = Math.min(WAVES.c2max, (tw.speed / (g.cs * WAVES.hz)) ** 2);
   const damp = Math.pow(0.1, Math.sqrt(c2) * g.cs / tw.fade);
-  // A fixed step, whatever the frame rate.
+  // A fixed step, whatever the frame rate. The moons move in their own loop, so this frame's steps share out the
+  // arcs they went along since the last.
   waveAcc += dt;
+  const steps = Math.min(4, Math.floor(waveAcc * WAVES.hz + 1e-9)), arcs = moonArcs(steps > 0);
   let e = -1;
-  for (let n = 0; waveAcc >= 1 / WAVES.hz && n < 4; n++) {
+  for (let n = 1; n <= steps; n++) {
     waveAcc -= 1 / WAVES.hz;
     wavePulses(now, (d, busy) => wavePulsing.push({ cells: wavePulse(g, d), step: 0, a: WAVES.kick / Math.sqrt(busy) }), tw.every * 1000);
     wavePush(g);
+    moonPush(g, arcs, n, steps);
     e = waveStep(g, c2, damp);
   }
   if (e < 0) return; // no step this frame (a screen faster than `hz`): nothing new to draw
   waveShade(g);
-  if (e < WAVES.still && !working().length && !wavePulsing.length) return stopWaves();
+  if (e < WAVES.still && !working().length && !wavePulsing.length && !moonsStirring()) return stopWaves();
   drawWaves();
 }
 // The menu: Off, Water or Rings, and for Water whether the waves bounce. Under reduced motion it shows Off and
 // can't be changed.
 function showWaveOpt() {
   const still = stillMotion.matches, mode = waveShown();
+  document.documentElement.dataset.waves = mode; // islands let Water show through them (index.html, .hull)
   // Disabled, each button says why: a button's own tooltip is the one that shows, so the group's can't carry it.
   waveButtons.forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.waves === mode)); b.disabled = still;
@@ -1145,7 +1224,9 @@ stillMotion.addEventListener("change", wakeOwed);
 // agents (level 2 on) are in the panel, under it. Orbits hold still under the pointer, so a moon can be read and
 // clicked, and always under reduced motion. The loop runs only while a moon moves, and the browser stops it while the
 // tab is hidden.
-const MOONS = { most: 6, r: 4.5, sign: 6, turn: 14, apart: 0.55 }; // turn: seconds for one orbit; apart: radians between stopped moons
+// turn: seconds for one orbit (4 since 2026-12-17, the owner's choice with the Water look's wake: see MOON_WAKE);
+// apart: radians between stopped moons
+const MOONS = { most: 6, r: 4.5, sign: 6, turn: 4, apart: 0.55 };
 const moonAt = new Map(); // where each moon is on its orbit, by key, in radians
 let moonPick = null;      // the spawned agent picked on the map or in the panel, by key
 const moonStop = a => a.activity?.state === "error" ? "error" : waitingOn(a).length || a.activity?.state === "blocked" ? "wait" : !a.activity ? "unknown" : a.activity.state === "idle" ? "idle" : "";
@@ -1226,6 +1307,7 @@ function moonTick(now) {
   const dt = moonLast ? Math.min(0.1, (now - moonLast) / 1000) : 0;
   moonLast = now;
   if (placeMoons(dt) && !stillMotion.matches) moonFrame = requestAnimationFrame(moonTick);
+  if (!waveFrame && waveMode === "water") wakeWaves(); // a moving moon may have come on screen, or started again
 }
 // Move each orbit on by dt seconds. Moving moons keep evenly apart, easing to their new places as others come and go;
 // a stopped one keeps its place, unless another stopped one or the session's badges are already there. Returns whether any moon moves.
@@ -1233,8 +1315,9 @@ function placeMoons(dt) {
   let moving = false;
   nodeSel?.each(function (d) {
     const items = d.moonItems;
-    if (!items?.length) return;
+    if (!items?.length) { d.moonGo = []; return; }
     const go = items.filter(m => m.more || !moonLook(m.a)), halt = items.filter(m => m.a && moonLook(m.a));
+    d.moonGo = go; // the moving ones, in order, for the Water look's wake (moonArcs)
     if (go.length) moving = true;
     const full = Math.PI * 2, round = x => ((x + Math.PI) % full + full) % full - Math.PI;
     if (d.moonTurn == null) d.moonTurn = d3.sum(d.id, c => c.charCodeAt(0)) % 63 / 10; // so orbits aren't all in step
