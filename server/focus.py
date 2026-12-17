@@ -25,9 +25,9 @@ from functools import cached_property
 
 # Targets go to the terminal app as arguments, never into script text, and are
 # checked against these patterns first anyway. A tty is macOS's /dev/ttys003 or
-# Linux's /dev/pts/3.
-TMUX_NAME = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
-TTY = re.compile(r"^/dev/(ttys?[0-9]{1,4}|pts/[0-9]{1,4})$")
+# Linux's /dev/pts/3. Each ends in \Z, not $, which also matches before a final newline.
+TMUX_NAME = re.compile(r"^[A-Za-z0-9._~-]{1,128}\Z")
+TTY = re.compile(r"^/dev/(ttys?[0-9]{1,4}|pts/[0-9]{1,4})\Z")
 
 # A backend's answer: "ok", "none" (no window shows it), "several" (more than
 # one titled split matches, so it won't guess), "denied" (the OS refused
@@ -217,7 +217,7 @@ on run argv
   end tell
 end run
 """
-GHOSTTY_ID = re.compile(r"^[0-9A-Fa-f-]{36}$")
+GHOSTTY_ID = re.compile(r"^[0-9A-Fa-f-]{36}\Z")
 
 
 class GhosttyMac(MacBackend):
@@ -277,8 +277,8 @@ class TerminalMac(MacBackend):
 # A session's host, from kaiusap's `hosts`: apps, editors or pages, preferred first. The map
 # opens only an app, only by its bundle id, and only with a link in a scheme of the app's own: never a
 # file, web or script URL, whatever kaiusap says. The link goes to `open` as an argument, never a shell.
-BUNDLE_ID = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
-LINK = re.compile(r"^([a-z][a-z0-9+.-]{0,31}):[\x21-\x7e]{1,480}$")
+BUNDLE_ID = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\Z")
+LINK = re.compile(r"^([a-z][a-z0-9+.-]{0,31}):[\x21-\x7e]{1,480}\Z")
 REFUSED_SCHEMES = {"file", "http", "https", "javascript", "data", "about", "ftp", "blob", "vbscript"}
 
 

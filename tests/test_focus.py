@@ -477,5 +477,27 @@ class FocusRequest(unittest.TestCase):
         self.focus_terminal.assert_called_once_with(self.row)
 
 
+class WholeString(unittest.TestCase):
+    """A value checked by a pattern is checked whole: a trailing newline, which $ would let through, is refused."""
+
+    def test_trailing_newline_refused(self):
+        self.assertEqual(focus.safe_link("claude://x"), "claude://x")
+        self.assertIsNone(focus.safe_link("claude://x\n"))
+        for pattern, good in ((focus.TMUX_NAME, "work"), (focus.TTY, "/dev/ttys003"), (focus.BUNDLE_ID, CLAUDE),
+                              (focus.GHOSTTY_ID, "0F3C9A2E-1B2C-4D5E-8F90-0123456789AB"), (focus.LINK, LINK),
+                              (km.ISO_TIME, "2026-12-16T22:28:16.123Z"), (km.TAILNET_IP, "100.101.102.103"),
+                              (km.DNS_NAME, "mac.tailnet.ts.net")):
+            with self.subTest(good=good):
+                self.assertTrue(pattern.match(good))
+                self.assertIsNone(pattern.match(good + "\n"))
+
+    def test_host_with_a_trailing_newline(self):
+        """On macOS: an app id with a newline isn't opened, and a link with one isn't handed over."""
+        h = {"kind": "app", "name": "Claude", "app_id": CLAUDE, "link": LINK + "\n", "link_opens": "session"}
+        self.assertIsNone(focus.host_of({"hosts": [h]})["link"])
+        self.assertIsNone(focus.host_of({"hosts": [{**h, "app_id": CLAUDE + "\n"}]}))
+        self.assertEqual(focus.attached_tmux_sessions({"tmux_panes": [{"tmux_session": "work\n", "attached": True}]}), [])
+
+
 if __name__ == "__main__":
     unittest.main()

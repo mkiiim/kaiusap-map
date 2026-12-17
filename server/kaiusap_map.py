@@ -107,7 +107,7 @@ ALLOWED = {("who", "--json"), ("sessions", "--json"), ("messages", "--preview", 
 # and the attach command would otherwise open.
 KAIUSAP_MIN = (0, 5, 2)
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
-ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z\Z")
 FULL_REFRESH = 300  # seconds between full `messages` listings
 KAIUSAP_VERSION_EVERY = 60  # seconds between `version` checks, so an upgrade shows without a restart
 KAIUSAP_TIMEOUT = 15
@@ -1150,8 +1150,8 @@ def running():
 
 
 TAILSCALE_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-TAILNET_IP = re.compile(r"^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}$")
-DNS_NAME = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+TAILNET_IP = re.compile(r"^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\Z")
+DNS_NAME = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+\Z")
 
 
 def tailnet():
