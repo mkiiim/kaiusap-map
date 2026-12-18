@@ -322,6 +322,16 @@ main.left-shut #left { display: none; }
 .t-tw.none { visibility: hidden; }
 .t-dot { width: 10px; height: 10px; border-radius: 50%; }
 .t-dot.stored { opacity: 0.45; }
+/* Turn running: the map's grey ring (.wring) at the row's size, in step with it (stepDots): two thin rings, the
+   second close behind the first. Drawn at their final size and scaled up to it, so the line never gets thicker than
+   1.5px, and they keep most of their strength until they're nearly there: at this size a steady fade is lost. 20px is
+   as far as they go, short of the name. */
+.t-dot.work { position: relative; }
+.t-dot.work::before, .t-dot.work::after { content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px;
+  box-sizing: border-box; border: 1.5px solid var(--color-text-mid); border-radius: 50%; opacity: 0; pointer-events: none; animation: t-pulse 1.8s var(--ease-out) infinite, t-fade 1.8s linear infinite; }
+.t-dot.work::after { animation-delay: 0.2s; }
+@keyframes t-pulse { from { transform: scale(0.5); } to { transform: scale(1); } }
+@keyframes t-fade { 0% { opacity: 1; } 55% { opacity: 0.8; } 100% { opacity: 0; } }
 .t-dot.unnamed { box-sizing: border-box; background: none !important; border: 1.5px dashed var(--color-text-dim); }
 .t-dot.agent { width: 7px; height: 7px; margin-left: 1.5px; background: var(--color-text-mid); }
 .t-dot.agent.wait { background: var(--color-secondary); }
@@ -891,6 +901,8 @@ svg#map { user-select: none; -webkit-user-select: none; -webkit-touch-callout: n
   .flow { animation: none; }
   .lg-flow { animation: none; }
   .lg-wring { display: none; }
+  .t-dot.work::before { animation: none; opacity: 0.9; transform: scale(0.8); } /* one still ring */
+  .t-dot.work::after { display: none; }
   .lg-flow-dots { display: none; }
   .lg-still { display: inline; }
   #panel-toggle svg, .stat-toggle svg, .list .conv-toggle::before, .moon-list .conv-toggle::before, #dock summary::before { transition: none; }
