@@ -3273,7 +3273,7 @@ function renderTree() {
       <ul role="group"${open ? "" : " hidden"}>${g.keep.map(({ n, ags, open: ao }) => {
         const t = needs(n), fill = css(providerOf(n.provider).fill), live = ags.filter(x => !x.a.ended_at).length;
         const sess = `<div class="t-row${n === cur ? " current" : ""}${n.state === "stored" || n.released ? " dim" : ""}" style="--deep:1" data-node="${esc(n.id)}" tabindex="0" title="${esc(`${label(n)} · ${providerOf(n.provider).name} · ${statusText(n)}`)}"${n === cur ? ` aria-current="true"` : ""}>
-          <span class="t-tw${ags.length ? "" : " none"}" data-ta="${esc(n.id)}"></span><span class="t-dot ${n.named ? "" : "unnamed"} ${n.state === "stored" ? "stored" : ""}" style="background:${fill}"></span>
+          <span class="t-tw${ags.length ? "" : " none"}" data-ta="${esc(n.id)}"></span><span class="t-dot ${n.named ? "" : "unnamed"} ${n.state === "stored" ? "stored" : ""}${n.activity?.state === "working" ? " work" : ""}" style="background:${fill}"></span>
           <span class="t-name">${esc(label(n))}${live && !ao ? ` <small class="t-when" title="${live} spawned agent${live === 1 ? "" : "s"} under way">· ${live}</small>` : ""}</span>${signs(ao ? { ...t, agentWait: 0, error: n.activity?.state === "error" ? 1 : 0 } : t)}<span class="t-when">${shortAgo(mins.get(n))}</span>${rowAct(n)}</div>`;
         const kids = ags.map(({ a, deep }) => {
           const look = agentLook(a);
@@ -3285,13 +3285,26 @@ function renderTree() {
   }).join("");
   treeGroups = groups.map(g => g.p);
   showAllToggle();
-  if (treeEl.dataset.html !== html) { slideTree(() => { treeEl.innerHTML = html; }); treeEl.dataset.html = html; }
+  if (treeEl.dataset.html !== html) { slideTree(() => { treeEl.innerHTML = html; }); treeEl.dataset.html = html; stepDots(); }
   const hidden = nodes.length - vNodes.length, n = d3.sum(groups, g => g.keep.length);
   const { tally } = summary();
   document.getElementById("tree-foot").textContent = [!n && "No sessions to show.", hidden && `${hidden} hidden by the map's filters.`, tally].filter(Boolean).join(" ");
   // A session selected on the map is brought into view in the tree, once per selection.
   const key = cur?.id ?? null;
   if (key !== treeSel) { treeSel = key; treeEl.querySelector(".t-row.current")?.scrollIntoView({ block: "nearest" }); }
+}
+// A redraw makes the rows afresh, which would start their turn-running rings over: put each back in step with its
+// session's ring on the map. One that's only just starting there has no start time yet, and the row's starts with it.
+function stepDots() {
+  if (stillMotion.matches || !nodeSel) return;
+  const at = new Map();
+  nodeSel.each(function (d) {
+    if (d.activity?.state === "working") at.set(d.id, this.querySelector(".wring")?.getAnimations()[0]?.startTime);
+  });
+  for (const dot of treeEl.querySelectorAll(".t-dot.work")) {
+    const t = at.get(dot.parentNode.dataset.node);
+    if (t != null) for (const a of dot.getAnimations({ subtree: true })) a.startTime = t;
+  }
 }
 // When the tree redraws, each row that moved slides from where it was to where it is now, and a row that wasn't
 // shown fades in; under reduced motion they just move. Focus stays on the row it was on.
