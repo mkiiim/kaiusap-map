@@ -2500,7 +2500,7 @@ function sessionPanel(d) {
     ${moonList(d)}
     ${mine.length ? `<div><div class="row"><div class="eyebrow">Conversations</div>${orderControl()}</div><ul class="list">${mine.map(l => {
       const p = other(l, d.id), k = key(l), open = openConv === k;
-      return `<li class="conv"><button type="button" class="peer conv-toggle" data-conv="${esc(k)}" aria-expanded="${open}">${esc(p.id)}</button><span>${l.count} msgs</span>${rowAct(p)}<span class="sub">last ${ago(l.last)}${l.open ? " · reply owed by " + esc(l.open) : ""}</span>${open ? `<ul class="list thread-list">${threadItems(l)}</ul>` : ""}</li>`;
+      return `<li class="conv"><button type="button" class="peer conv-toggle" data-conv="${esc(k)}" aria-expanded="${open}">${esc(p.id)}</button><span>${l.count} msg${l.count === 1 ? "" : "s"}</span>${rowAct(p)}<span class="sub">last ${ago(l.last)}${l.open ? " · reply owed by " + esc(l.open) : ""}</span>${open ? `<ul class="list thread-list">${threadItems(l)}</ul>` : ""}</li>`;
     }).join("")}</ul></div>` : ""}`;
   if (refocus) panel.querySelector(refocus)?.focus({ preventScroll: true });
   panel.querySelector("[data-moons]")?.addEventListener("click", e => {
